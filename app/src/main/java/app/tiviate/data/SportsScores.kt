@@ -297,13 +297,33 @@ class SportsScores(
         else -> 15 * MIN
     }
 
+    /**
+     * Every football game of the viewer's day, all competitions in one list, for the "Jogos do Dia" tab. Unlike the rest of
+     * Sports it needs no switch: opening that tab asks for it. No connection: the last ones known.
+     */
+    suspend fun footballToday(): List<Game> = withContext(Dispatchers.IO) {
+        val now = clock()
+        val from = Calendar.getInstance(zone()).run {
+            timeInMillis = now
+            for (f in listOf(Calendar.HOUR_OF_DAY, Calendar.MINUTE, Calendar.SECOND, Calendar.MILLISECOND)) set(f, 0)
+            timeInMillis
+        }
+        lock.withLock {
+            val keys = EspnDays.covering(from, from + 30 * HOUR).map { "$ALL_FOOTBALL|$it" }
+            refresh(keys, now)
+            keys.flatMap { fetched[it]?.games.orEmpty() }.distinctBy { it.id }
+        }
+    }
+
     private fun fetch(key: String, now: Long): List<Game> {
         val league = key.substringBefore('|')
         val date = key.substringAfter('|')
         val panel = league == Leagues.CRICKET_INTL
         // limit=1000 cuts a college football day to 25 games; 300 keeps them all.
         val url = if (panel) "${SportsEndpoints.cricket}?dates=$date"
-            else "${SportsEndpoints.espn}/$league/scoreboard?dates=$date&limit=300${Leagues.byId(league)?.query.orEmpty()}"
+            else "${SportsEndpoints.espn}/$league/scoreboard?dates=$date&limit=300${Leagues.byId(league)?.query.orEmpty()}" +
+                // Playlists here write clubs and countries in Portuguese.
+                if (league == ALL_FOOTBALL) "&lang=pt&region=br" else ""
         return http.newCall(Request.Builder().url(url).build()).execute().use { r ->
             check(r.isSuccessful) { "HTTP ${r.code}" }
             EspnJson.games(r.body.source(), league, now, if (panel) Leagues.CRICKET_CLASSES else null)
@@ -441,6 +461,7 @@ class SportsScores(
     )
 
     companion object {
+        private const val ALL_FOOTBALL = "soccer/all"
         private const val SEP = "\u001F"
         /** Channels the viewer hid, or in groups they hid (a kids profile still sees only its own). */
         private const val HIDDEN = "(c.hidden = 1 OR c.groupName IN (SELECT gp.name FROM group_pref gp WHERE gp.playlistId = c.playlistId AND gp.hidden = 1)) AND " + ChannelQuery.KIDS_OK

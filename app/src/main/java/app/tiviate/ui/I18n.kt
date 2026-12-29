@@ -28,11 +28,11 @@ object I18n {
         private set
 
     /**
-     * The language file for a device language: Brazilian Portuguese in Brazil, European Portuguese elsewhere; American
+     * The language file for a device language: Brazilian Portuguese; American
      * spelling ("program", "favorite") in the US (Reddit), the British one elsewhere.
      */
     fun tagFor(locale: Locale): String = when {
-        locale.language == "pt" -> if (locale.country == "BR") "pt-BR" else "pt-PT"
+        locale.language == "pt" -> "pt-BR" // this fork is Brazilian; Settings → Language still offers Portugal's
         locale.language == "en" && locale.country == "US" -> "en-US"
         else -> locale.language
     }

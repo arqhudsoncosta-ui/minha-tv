@@ -36,6 +36,8 @@ fileiras "em destaque hoje". Sem ela, a tela usa o nome do título, o pôster e 
 ## Navegação na TV
 
 - Abertura: Início. "Ao vivo" abre o último canal em tela cheia; "EPG" abre o guia.
+- A aba "Jogos" aparece quando a lista tem um grupo como "Jogos do Dia"; ao abri-la, o app consulta os placares públicos da ESPN.
+- Esquerda no primeiro card de uma fileira volta ao menu do topo.
 - Voltar: player → guia → Início → menu do topo → sair (dois toques).
 - Perfil infantil, celular e tablet mantêm as telas do Tiviate.
 

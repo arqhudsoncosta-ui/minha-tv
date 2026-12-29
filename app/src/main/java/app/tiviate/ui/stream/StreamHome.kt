@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -43,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
+import app.tiviate.AppGraph
+import app.tiviate.core.match.MatchName
 import app.tiviate.core.meta.Kind
 import app.tiviate.data.AppSettings
 import app.tiviate.data.LibraryRepository
@@ -55,6 +58,7 @@ import app.tiviate.data.db.SeriesEntity
 import app.tiviate.ui.LocalGraph
 import app.tiviate.ui.LocalNavigator
 import app.tiviate.ui.LocalScreenActive
+import app.tiviate.ui.Navigator
 import app.tiviate.ui.Screen
 import app.tiviate.ui.components.FocusSurface
 import app.tiviate.ui.guide.GuideLaunch
@@ -74,7 +78,7 @@ import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-enum class StreamSection { HOME, MOVIES, SERIES }
+enum class StreamSection { HOME, MOVIES, SERIES, GAMES, FAVORITES, HISTORY }
 
 /** What the streaming home shows; the TV guide's menu sets it before it opens the home. */
 object StreamNav {
@@ -137,7 +141,15 @@ fun StreamHomeScreen() {
 
     Box(Modifier.fillMaxSize().background(Tokens.Background).testTag("stream_home")) {
         if (pid != null) key(pid, section) {
-            StreamContent(pid, section, rowsFocus, onFocus = { rowsFocused = it }, onReady = { ready = true })
+            val live = settings.activePlaylistId ?: pid
+            CompositionLocalProvider(LocalToMenu provides { menuFocus.requestFocus() }) {
+                when (section) {
+                    StreamSection.GAMES -> GamesContent(live, rowsFocus, { rowsFocused = it }) { ready = true }
+                    StreamSection.FAVORITES, StreamSection.HISTORY ->
+                        SavedContent(pid, live, section == StreamSection.HISTORY, rowsFocus, { rowsFocused = it }) { ready = true }
+                    else -> StreamContent(pid, section, rowsFocus, onFocus = { rowsFocused = it }, onReady = { ready = true })
+                }
+            }
         }
         TopMenu(section, settings, menuFocus, Modifier.onFocusChanged { menuFocused = it.hasFocus }) { to ->
             if (to != section) ready = false
@@ -148,12 +160,15 @@ fun StreamHomeScreen() {
     toast?.let { Toast(it) }
 }
 
-/** Search, Home, Live, EPG, Movies and Series; the profile (when profiles are on) and Settings at the right. */
+/** Search, Home, Live, Guide, Movies, Series, Games (when the playlist lists the day's), Favorites and History; the profile (when profiles are on) and Settings at the right. */
 @Composable
 private fun TopMenu(section: StreamSection, settings: AppSettings, focus: FocusRequester, modifier: Modifier, onSection: (StreamSection) -> Unit) {
     val graph = LocalGraph.current
     val nav = LocalNavigator.current
     val profiles by graph.profiles.observe().collectAsStateWithLifecycle(emptyList())
+    val hasGames by remember(settings.activePlaylistId) {
+        settings.activePlaylistId?.let { id -> graph.channels.groups(id).map { groups -> groups.any { MatchName.isGroup(it.name) } } } ?: flowOf(false)
+    }.collectAsStateWithLifecycle(false)
     fun live(guide: Boolean) {
         // The guide sits over the player: OK on the channel that plays goes back to it, fullscreen.
         GuideLaunch.fromVideo = false
@@ -162,18 +177,21 @@ private fun TopMenu(section: StreamSection, settings: AppSettings, focus: FocusR
         if (guide) nav.push(Screen.Guide)
     }
     Row(
-        modifier.fillMaxWidth().padding(start = STREAM_START - 16.dp, end = 32.dp, top = 18.dp)
+        modifier.fillMaxWidth().padding(start = STREAM_START - 12.dp, end = 28.dp, top = 18.dp)
             // Up from any card lands on the open section, not on the nearest word.
             .focusProperties { onEnter = { focus.requestFocus() } }
             .focusGroup(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         MenuWord(t("Search"), "stream_search") { nav.push(Screen.Search) }
         MenuWord(t("Home"), "stream_section_home", section == StreamSection.HOME, focus) { onSection(StreamSection.HOME) }
         MenuWord(t("Live"), "stream_live") { live(guide = false) }
-        MenuWord(t("EPG"), "stream_epg") { live(guide = true) }
+        MenuWord(t("Guide"), "stream_epg") { live(guide = true) }
         MenuWord(t("Movies"), "stream_section_movies", section == StreamSection.MOVIES, focus) { onSection(StreamSection.MOVIES) }
         MenuWord(t("Series"), "stream_section_series", section == StreamSection.SERIES, focus) { onSection(StreamSection.SERIES) }
+        if (hasGames || section == StreamSection.GAMES) MenuWord(t("Games"), "stream_section_games", section == StreamSection.GAMES, focus) { onSection(StreamSection.GAMES) }
+        MenuWord(t("Favorites"), "stream_section_favorites", section == StreamSection.FAVORITES, focus) { onSection(StreamSection.FAVORITES) }
+        MenuWord(t("History"), "stream_section_history", section == StreamSection.HISTORY, focus) { onSection(StreamSection.HISTORY) }
         Spacer(Modifier.weight(1f))
         if (settings.profiles) RoundButton("stream_profile", { graph.askProfile.value = true }) {
             Text(
@@ -198,7 +216,7 @@ private fun MenuWord(label: String, tag: String, selected: Boolean = false, focu
         scale = 1.06f, ring = Color.White,
     ) {
         Text(
-            label, Modifier.padding(horizontal = 16.dp, vertical = 7.dp), maxLines = 1,
+            label, Modifier.padding(horizontal = 12.dp, vertical = 7.dp), maxLines = 1,
             style = TextStyle(color = if (selected) Color(0xFF1A1A1F) else Color.White, fontSize = Tokens.BodySize, fontWeight = if (selected) FontWeight.Medium else FontWeight.Bold),
         )
     }
@@ -212,8 +230,22 @@ private fun RoundButton(tag: String, onClick: () -> Unit, content: @Composable (
     ) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content() } }
 }
 
+/** Goes on with a card of Continue watching or History: the next episode, the series, or the film where it stopped. */
+internal suspend fun resumeTitle(graph: AppGraph, nav: Navigator, pid: Long, r: Resume) {
+    val p = r.progress
+    r.next?.let { nav.push(Screen.VodPlayer(it)); return }
+    p.seriesId?.let { nav.push(Screen.SeriesDetails(pid, it)); return }
+    val streamId = p.itemKey.removePrefix("movie:").toLongOrNull() ?: return
+    val playlist = graph.playlists.get(pid) ?: return
+    val film = graph.db.vod().movie(pid, streamId) ?: return
+    // A film seen to the end opens its page; so does a locked group's, which asks for the PIN.
+    val locked = !graph.player.unlocked.value && Parental.libraryLocked(graph.settings.latest, pid, false, film.category)
+    if (p.finished || locked) nav.push(Screen.MovieDetails(pid, streamId))
+    else nav.push(Screen.VodPlayer(graph.library.moviePlay(playlist, film, p.positionMs)))
+}
+
 /** At most one change every second and a half: while a big list loads, each batch would draw the rows again. */
-private fun <T> Flow<T>.calm(): Flow<T> = transform { emit(it); delay(1_500) }
+internal fun <T> Flow<T>.calm(): Flow<T> = transform { emit(it); delay(1_500) }
 
 /** A group of films or of series, as the row [name]. */
 private class GroupRow(val series: Boolean, val category: LibraryCategory, val name: String)
@@ -285,19 +317,7 @@ private fun StreamContent(pid: Long, section: StreamSection, rowsFocus: FocusReq
         is SeriesEntity -> nav.push(Screen.SeriesDetails(pid, title.seriesId))
         else -> Unit
     }
-    fun goOn(r: Resume) {
-        val p = r.progress
-        r.next?.let { nav.push(Screen.VodPlayer(it)); return }
-        p.seriesId?.let { nav.push(Screen.SeriesDetails(pid, it)); return }
-        val streamId = p.itemKey.removePrefix("movie:").toLongOrNull() ?: return
-        scope.launch {
-            val playlist = graph.playlists.get(pid) ?: return@launch
-            val film = vod.movie(pid, streamId) ?: return@launch
-            // A locked group's film goes by its page, which asks for the PIN.
-            if (!graph.player.unlocked.value && Parental.libraryLocked(graph.settings.latest, pid, false, film.category)) open(film)
-            else nav.push(Screen.VodPlayer(graph.library.moviePlay(playlist, film, p.positionMs)))
-        }
-    }
+    fun goOn(r: Resume) { scope.launch { resumeTitle(graph, nav, pid, r) } }
 
     HeroPicture(hero?.let { art[artKey(it)] })
     Column(Modifier.fillMaxSize()) {
@@ -311,7 +331,7 @@ private fun StreamContent(pid: Long, section: StreamSection, rowsFocus: FocusReq
             val watched = when (section) {
                 StreamSection.HOME -> t("Continue watching")
                 StreamSection.MOVIES -> t("Recently watched movies")
-                StreamSection.SERIES -> t("Recently watched series")
+                else -> t("Recently watched series")
             }
             fun watchedRow() {
                 if (resumeHere.isNotEmpty()) rows.row("resume") {

@@ -88,6 +88,9 @@ class AppGraph(context: Context) {
     /** Scores and fixtures from ESPN, only once the viewer turns them on (Settings → Sports). */
     val scores: app.tiviate.data.SportsScores by lazy { app.tiviate.data.SportsScores(db, http, settings, guideVersion = { channels.guideVersion().first() }) }
 
+    /** The "Jogos do Dia" tab of the start screen. */
+    val todayGames: app.tiviate.data.TodayGames by lazy { app.tiviate.data.TodayGames(channels, scores) }
+
     /** Stalker portals; their channels' links are made at play time, on the player's loading thread. */
     val stalker: app.tiviate.data.stalker.StalkerPortal by lazy { app.tiviate.data.stalker.StalkerPortal(http) }
 

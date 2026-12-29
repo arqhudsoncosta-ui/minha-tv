@@ -18,11 +18,11 @@ class I18nTest {
     @After
     fun backToEnglish() = I18n.use(context, "en")
 
-    /** A device in Portuguese gets European Portuguese, except in Brazil (pull request #11). */
+    /** A device in Portuguese gets Brazilian Portuguese; Portugal's is a choice in Settings. */
     @Test
-    fun portugueseOutsideBrazilIsEuropeanPortuguese() {
-        assertEquals("pt-PT", I18n.tagFor(Locale("pt", "PT")))
-        assertEquals("pt-PT", I18n.tagFor(Locale("pt")))
+    fun portugueseIsBrazilianByDefault() {
+        assertEquals("pt-BR", I18n.tagFor(Locale("pt", "PT")))
+        assertEquals("pt-BR", I18n.tagFor(Locale("pt")))
         assertEquals("pt-BR", I18n.tagFor(Locale("pt", "BR")))
         assertEquals("de", I18n.tagFor(Locale.GERMANY))
     }

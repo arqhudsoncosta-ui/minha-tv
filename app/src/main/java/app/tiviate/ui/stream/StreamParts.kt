@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +48,12 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -81,12 +88,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** Where the text and the first card start. A TV draws 960 × 540 dp. */
 internal val STREAM_START = 40.dp
 internal val HERO_HEIGHT = 284.dp
-private val CARD_WIDTH = 200.dp
-private val CARD_HEIGHT = 112.dp
+internal val CARD_WIDTH = 200.dp
+internal val CARD_HEIGHT = 112.dp
 /** A row's name over its cards: the focused card always stops this far below the rows' top. */
 private val ROW_NAME = 34.dp
 internal val ROW_HEIGHT = ROW_NAME + CARD_HEIGHT + 34.dp
-private val CARD_SHAPE = RoundedCornerShape(10.dp)
+internal val CARD_SHAPE = RoundedCornerShape(10.dp)
 
 /** What is shown of a title besides its list entry: TMDB's (with the viewer's key), else the provider's. */
 internal data class TitleArt(
@@ -186,7 +193,22 @@ private fun Fact(text: String) = Text(
 )
 
 private val FACT_SHAPE = RoundedCornerShape(4.dp)
-private val SOFT_SHADOW = Shadow(Color.Black.copy(alpha = 0.8f), blurRadius = 8f)
+internal val SOFT_SHADOW = Shadow(Color.Black.copy(alpha = 0.8f), blurRadius = 8f)
+
+/** Puts the focus on the top menu: Left on a row's first card goes there. */
+internal val LocalToMenu = staticCompositionLocalOf<() -> Unit> { {} }
+
+/** Only a fresh press: holding Left to run back along a row stops at its first card. */
+@Composable
+internal fun Modifier.leftToMenu(first: Boolean): Modifier {
+    if (!first) return this
+    val toMenu = LocalToMenu.current
+    return onPreviewKeyEvent { e ->
+        if (e.key != Key.DirectionLeft) return@onPreviewKeyEvent false
+        if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) toMenu()
+        true
+    }
+}
 
 /** A row of films and series; [ranked]: numbered, as today's most watched. */
 @Composable
@@ -202,7 +224,7 @@ internal fun TitleCards(
         WideCard(
             label = TitleCleaner.clean(series?.name ?: (title as MovieEntity).name),
             wide = a?.wide ?: series?.backdrop, poster = series?.cover ?: (title as? MovieEntity)?.poster,
-            tag = "stream_${key}_$i", onFocus = { onFocus(title) }, onClick = { onOpen(title) },
+            tag = "stream_${key}_$i", first = i == 0, onFocus = { onFocus(title) }, onClick = { onOpen(title) },
         ) {
             if (ranked) Text(
                 "#${i + 1}", Modifier.align(Alignment.CenterStart).padding(start = 14.dp),
@@ -220,7 +242,7 @@ internal fun TitleCards(
 
 /** What the viewer is in the middle of, with how far they are; hold OK for its menu. */
 @Composable
-internal fun ResumeCards(name: String, pid: Long, cards: List<Resume>, onFocus: (Any) -> Unit, onHold: (Resume) -> Unit, onOpen: (Resume) -> Unit) {
+internal fun ResumeCards(name: String, pid: Long, cards: List<Resume>, onFocus: (Any) -> Unit, onHold: ((Resume) -> Unit)?, onOpen: (Resume) -> Unit) {
     val vod = LocalGraph.current.db.vod()
     val scope = rememberCoroutineScope()
     CardRow(name, "resume") {
@@ -234,9 +256,9 @@ internal fun ResumeCards(name: String, pid: Long, cards: List<Resume>, onFocus: 
             val series = title as? SeriesEntity
             WideCard(
                 label = r.next?.title ?: p.title, wide = r.next?.poster ?: series?.backdrop, poster = p.poster,
-                tag = "stream_resume_$i",
+                tag = "stream_resume_$i", first = i == 0,
                 onFocus = { scope.launch { withTimeoutOrNull(1_000) { while (title == null) withFrameNanos { } }; title?.let(onFocus) } },
-                onHold = { onHold(r) }, onClick = { onOpen(r) },
+                onHold = onHold?.let { { it(r) } }, onClick = { onOpen(r) },
             ) {
                 if (r.next == null && !p.finished) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
                     ProgressLine((p.positionMs.toFloat() / p.durationMs.coerceAtLeast(1)).coerceIn(0f, 1f), color = Color.White)
@@ -249,12 +271,12 @@ internal fun ResumeCards(name: String, pid: Long, cards: List<Resume>, onFocus: 
 /** A wide picture with the title under it. No wide picture: the poster whole, over itself darkened. */
 @Composable
 private fun WideCard(
-    label: String, wide: String?, poster: String?, tag: String, onFocus: () -> Unit, onClick: () -> Unit, onHold: (() -> Unit)? = null,
+    label: String, wide: String?, poster: String?, tag: String, first: Boolean, onFocus: () -> Unit, onClick: () -> Unit, onHold: (() -> Unit)? = null,
     over: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
 ) {
     Column(Modifier.width(CARD_WIDTH), horizontalAlignment = Alignment.CenterHorizontally) {
         FocusSurface(
-            onClick, Modifier.fillMaxWidth().height(CARD_HEIGHT).testTag(tag).onFocusChanged { if (it.hasFocus) onFocus() }, onLongClick = onHold,
+            onClick, Modifier.fillMaxWidth().height(CARD_HEIGHT).testTag(tag).leftToMenu(first).onFocusChanged { if (it.hasFocus) onFocus() }, onLongClick = onHold,
             shape = CARD_SHAPE, container = Tokens.Raised, focusedContainer = Tokens.Raised, scale = 1.08f, ring = Color.White,
         ) {
             if (!wide.isNullOrBlank()) RemoteImage(wide, Modifier.fillMaxSize())
@@ -284,7 +306,7 @@ private fun pinnedAt(at: Dp): BringIntoViewSpec {
 }
 
 @Composable
-private fun CardRow(name: String, key: String, cards: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+internal fun CardRow(name: String, key: String, cards: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     Column {
         Text(name, Modifier.height(ROW_NAME).padding(start = STREAM_START, top = 4.dp), maxLines = 1, style = TextStyle(color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold))
         CompositionLocalProvider(LocalBringIntoViewSpec provides pinnedAt(STREAM_START)) {

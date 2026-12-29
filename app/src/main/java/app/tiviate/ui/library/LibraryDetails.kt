@@ -391,6 +391,11 @@ private fun MoreRow(titles: List<Any>, onOpen: (Any) -> Unit) {
  */
 @Composable
 private fun ExtraButtons(playlistId: Long, itemKey: String, trailer: String?, title: String, download: (() -> Unit)?, first: Modifier = Modifier, notify: Pair<Boolean, () -> Unit>? = null, markWatched: (() -> Unit)? = null) {
+    // In the app when it is a YouTube video; YouTube's own app when its owner allows it only there.
+    var trailerId by remember { mutableStateOf<String?>(null) }
+    val trailerContext = LocalContext.current
+    fun playTrailer() { trailerId = Trailer.youTubeId(trailer); if (trailerId == null) Trailer.open(trailerContext, trailer, title) }
+    trailerId?.let { TrailerPlayer(it, onFailed = { if (trailerId != null) { trailerId = null; Trailer.open(trailerContext, trailer, title) } }, onClose = { trailerId = null }) }
     val graph = LocalGraph.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -399,7 +404,7 @@ private fun ExtraButtons(playlistId: Long, itemKey: String, trailer: String?, ti
     if (LocalFormFactor.current == FormFactor.PHONE) {
         // Phones: icons with their names under them, side by side, as video apps on phones have them.
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            if (trailer != null) IconAction(Icons.Rounded.Movie, t("Trailer"), "details_trailer") { Trailer.open(context, trailer, title) }
+            if (trailer != null) IconAction(Icons.Rounded.Movie, t("Trailer"), "details_trailer") { playTrailer() }
             IconAction(if (onList) Icons.Rounded.Check else Icons.Rounded.Add, if (onList) t("On my list") else t("My list"), "details_mylist") {
                 scope.launch { graph.library.toggleMark(playlistId, itemKey, LibraryRepository.MY_LIST) }
             }
@@ -413,7 +418,7 @@ private fun ExtraButtons(playlistId: Long, itemKey: String, trailer: String?, ti
         return
     }
     LazyRow(Modifier.roomForFocus(), contentPadding = FocusRoom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (trailer != null) item { ActionButton(t("Trailer"), { Trailer.open(context, trailer, title) }, tag = "details_trailer", icon = Icons.Rounded.Movie) }
+        if (trailer != null) item { ActionButton(t("Trailer"), { playTrailer() }, tag = "details_trailer", icon = Icons.Rounded.Movie) }
         item {
             ActionButton(
                 if (onList) t("On my list") else t("My list"), { scope.launch { graph.library.toggleMark(playlistId, itemKey, LibraryRepository.MY_LIST) } }, first,

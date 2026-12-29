@@ -10,6 +10,14 @@ import app.tiviate.ui.t
 object Trailer {
     private val YOUTUBE_ID = Regex("[A-Za-z0-9_-]{11}")
 
+    private val YOUTUBE_LINK = Regex("""(?:youtu\.be/|youtube(?:-nocookie)?\.com/(?:watch\?(?:[^#]*&)?v=|embed/|shorts/|live/))([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])""")
+
+    /** The video of [trailer] (an id or a YouTube link), for the player inside the app; null: something else. */
+    fun youTubeId(trailer: String?): String? {
+        val t = trailer?.trim().orEmpty()
+        return if (YOUTUBE_ID.matches(t)) t else YOUTUBE_LINK.find(t)?.groupValues?.get(1)
+    }
+
     fun uri(trailer: String?, title: String): String {
         val t = trailer?.trim().orEmpty()
         return when {
