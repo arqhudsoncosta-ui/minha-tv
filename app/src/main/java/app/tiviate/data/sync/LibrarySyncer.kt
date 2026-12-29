@@ -178,7 +178,8 @@ class LibrarySyncer(
         list.withIndex().associate { (i, c) -> c.id to (c.name to i) }
 
     companion object {
-        private const val BATCH = 500
+        /** Each batch makes the open screens ask the database again: few large ones load a big list much faster. */
+        private const val BATCH = 2_000
 
         /**
          * A portal's title id as the number the library keys titles by: its own when it is one, else a stable hash of it

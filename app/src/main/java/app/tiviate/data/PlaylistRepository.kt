@@ -185,10 +185,13 @@ class PlaylistRepository(
         try {
             syncLock.withLock { playlistSyncer.sync(playlistId) { trySend(SyncProgress.Channels(it)) } }
             send(SyncProgress.Guide(0))
+            // Films and series before the guide: the start screen is made of them, and a big guide took minutes. A list
+            // that takes longer than this goes on loading beside the guide.
+            val library = syncLibraryLater(playlistId)
+            kotlinx.coroutines.withTimeoutOrNull(LIBRARY_FIRST_MS) { library?.join() }
             guideLock.withLock { epgSyncer.syncForPlaylist(playlistId) { trySend(SyncProgress.Guide(it)) } }
             send(SyncProgress.Done)
             EventLog.note("Playlist", "$playlistId loaded")
-            syncLibraryLater(playlistId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -202,11 +205,22 @@ class PlaylistRepository(
         librarySyncer?.problems ?: kotlinx.coroutines.flow.MutableStateFlow(emptyMap())
 
     /** Loads Movies & Series again in the background (the empty tab's Try again). */
-    fun reloadLibrary(playlistId: Long) = syncLibraryLater(playlistId)
+    fun reloadLibrary(playlistId: Long) { syncLibraryLater(playlistId) }
 
-    private fun syncLibraryLater(playlistId: Long) {
-        val syncer = librarySyncer ?: return
-        scope?.launch { libraryLock.withLock { runCatching { syncer.sync(playlistId) } } }
+    private val _libraryLoading = kotlinx.coroutines.flow.MutableStateFlow<Set<Long>>(emptySet())
+    /** The playlists whose films and series are loading, or wait for their turn. */
+    val libraryLoading: kotlinx.coroutines.flow.StateFlow<Set<Long>> = _libraryLoading
+
+    private fun syncLibraryLater(playlistId: Long): kotlinx.coroutines.Job? {
+        val syncer = librarySyncer ?: return null
+        return scope?.launch {
+            _libraryLoading.update { it + playlistId }
+            try {
+                libraryLock.withLock { runCatching { syncer.sync(playlistId) } }
+            } finally {
+                _libraryLoading.update { it - playlistId }
+            }
+        }
     }
 
     suspend fun refreshGuide(playlistId: Long) = guideLock.withLock { epgSyncer.syncForPlaylist(playlistId) }
@@ -415,6 +429,7 @@ class PlaylistRepository(
     private fun String?.blankToNull() = this?.trim()?.takeIf { it.isNotEmpty() }
 
     companion object {
+        private const val LIBRARY_FIRST_MS = 90_000L
         /** A playlist file inside the app (Android's own spelling for its assets). */
         const val ASSET_PREFIX = "file:///android_asset/"
         const val DEMO_URI = ASSET_PREFIX + "demo.m3u"

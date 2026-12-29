@@ -64,9 +64,13 @@ import app.tiviate.ui.library.newEpisodesOf
 import app.tiviate.ui.player.Toast
 import app.tiviate.ui.player.focusSoon
 import app.tiviate.ui.t
+import app.tiviate.ui.tf
 import app.tiviate.ui.theme.Tokens
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -208,6 +212,9 @@ private fun RoundButton(tag: String, onClick: () -> Unit, content: @Composable (
     ) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content() } }
 }
 
+/** At most one change every second and a half: while a big list loads, each batch would draw the rows again. */
+private fun <T> Flow<T>.calm(): Flow<T> = transform { emit(it); delay(1_500) }
+
 /** A group of films or of series, as the row [name]. */
 private class GroupRow(val series: Boolean, val category: LibraryCategory, val name: String)
 
@@ -222,18 +229,19 @@ private fun StreamContent(pid: Long, section: StreamSection, rowsFocus: FocusReq
 
     // The lists come from the database only: the home opens at once, also while the provider doesn't answer.
     val resume by remember(pid) { graph.library.continueWatching(pid) }.collectAsStateWithLifecycle(emptyList())
-    val newFilms by remember(pid) { if (films) vod.recentMovies(pid, ROW_TITLES) else flowOf(emptyList()) }.collectAsStateWithLifecycle(emptyList())
-    val newSeries by remember(pid) { if (shows) vod.heroSeries(pid, ROW_TITLES) else flowOf(emptyList()) }.collectAsStateWithLifecycle(emptyList())
+    val newFilms by remember(pid) { (if (films) vod.recentMovies(pid, ROW_TITLES) else flowOf(emptyList())).calm() }.collectAsStateWithLifecycle(emptyList())
+    val newSeries by remember(pid) { (if (shows) vod.heroSeries(pid, ROW_TITLES) else flowOf(emptyList())).calm() }.collectAsStateWithLifecycle(emptyList())
     val listFilms by remember(pid) { if (films) vod.markedMovies(pid, LibraryRepository.MY_LIST) else flowOf(emptyList()) }.collectAsStateWithLifecycle(emptyList())
     val listSeries by remember(pid) { if (shows) vod.markedSeries(pid, LibraryRepository.MY_LIST) else flowOf(emptyList()) }.collectAsStateWithLifecycle(emptyList())
-    val filmGroups by remember(pid) { if (films) vod.movieCategories(pid) else flowOf(emptyList()) }.collectAsStateWithLifecycle(null)
-    val seriesGroups by remember(pid) { if (shows) vod.seriesCategories(pid) else flowOf(emptyList()) }.collectAsStateWithLifecycle(null)
+    val filmGroups by remember(pid) { (if (films) vod.movieCategories(pid) else flowOf(emptyList())).calm() }.collectAsStateWithLifecycle(null)
+    val seriesGroups by remember(pid) { (if (shows) vod.seriesCategories(pid) else flowOf(emptyList())).calm() }.collectAsStateWithLifecycle(null)
     val newEpisodes by remember(pid) { newEpisodesOf(graph, pid) }.collectAsStateWithLifecycle(emptyList())
 
-    // With a TMDB key: today's most watched that this playlist has. Null while they are looked up.
+    val loadingLibrary by remember(pid) { graph.playlists.libraryLoading.map { pid in it } }.collectAsStateWithLifecycle(false)
+    // With a TMDB key: today's most watched that this playlist has. Null while they are looked up; again once a load ends.
     val services by remember { graph.meta.services }.collectAsStateWithLifecycle(null)
     val tmdb = services?.contains(MetaRepository.Service.TMDB)
-    val trending by produceState<Map<Kind, List<Any>>?>(null, pid, tmdb) {
+    val trending by produceState<Map<Kind, List<Any>>?>(null, pid, tmdb, loadingLibrary) {
         if (tmdb == null) return@produceState
         val kinds = listOfNotNull(Kind.MOVIE.takeIf { films }, Kind.TV.takeIf { shows })
         value = if (!tmdb) emptyMap() else withTimeoutOrNull(4_000) {
@@ -331,7 +339,15 @@ private fun StreamContent(pid: Long, section: StreamSection, rowsFocus: FocusReq
                     }
                 }
             }
-            if (groups.isEmpty()) rows.row("empty") { Box(Modifier.padding(horizontal = STREAM_START)) { EmptyLibrary(pid, series = section == StreamSection.SERIES) } }
+            if (loadingLibrary) rows.row("loading") {
+                val count by remember(pid) { graph.library.count(pid).calm() }.collectAsStateWithLifecycle(0)
+                Text(
+                    if (count > 0) tf("Loading films and series… %d so far", count) else t("Loading films and series…"),
+                    Modifier.padding(start = STREAM_START, top = 12.dp).testTag("stream_loading"),
+                    style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.HeadingSize, fontWeight = FontWeight.SemiBold),
+                )
+            }
+            else if (groups.isEmpty()) rows.row("empty") { Box(Modifier.padding(horizontal = STREAM_START)) { EmptyLibrary(pid, series = section == StreamSection.SERIES) } }
         }
     }
     holding?.let { card -> ResumeMenu(card, onRemove = { removing = card.progress.itemKey }) { holding = null } }
