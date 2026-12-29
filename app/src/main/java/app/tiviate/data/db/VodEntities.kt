@@ -115,6 +115,9 @@ private const val MOVIE_GROUP_ADULT = "($ADULT_HIDDEN_ON AND EXISTS (SELECT 1 FR
 private const val SERIES_GROUP_ADULT = "($ADULT_HIDDEN_ON AND EXISTS (SELECT 1 FROM vod_mark a WHERE a.playlistId = series.playlistId AND a.kind = 5 AND a.itemKey = 'scat:' || IFNULL(series.category, '')))"
 private const val SERIES_GROUP_HIDDEN = "EXISTS (SELECT 1 FROM vod_mark k WHERE k.playlistId = series.playlistId AND k.itemKey = 'scat:' || IFNULL(series.category, '') AND k.kind = 2)"
 
+/** A title without its accents: SQLite tells "coracao" from "Coração". Only for rows a cheaper test let through. */
+private const val PLAIN_NAME = "replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(name,'á','a'),'à','a'),'â','a'),'ã','a'),'ä','a'),'Á','a'),'À','a'),'Â','a'),'Ã','a'),'Ä','a'),'é','e'),'è','e'),'ê','e'),'ë','e'),'É','e'),'È','e'),'Ê','e'),'Ë','e'),'í','i'),'ì','i'),'î','i'),'ï','i'),'Í','i'),'Ì','i'),'Î','i'),'Ï','i'),'ó','o'),'ò','o'),'ô','o'),'õ','o'),'ö','o'),'Ó','o'),'Ò','o'),'Ô','o'),'Õ','o'),'Ö','o'),'ú','u'),'ù','u'),'û','u'),'ü','u'),'Ú','u'),'Ù','u'),'Û','u'),'Ü','u'),'ç','c'),'Ç','c'),'ñ','n'),'Ñ','n')"
+
 /** The viewer's place for a group (vod_mark kind 4, the position in addedAt); the others follow in the provider's order. */
 private const val MOVIE_GROUP_ORDER = "COALESCE((SELECT k.addedAt FROM vod_mark k WHERE k.playlistId = :playlistId AND k.itemKey = 'mcat:' || IFNULL(category, '') AND k.kind = 4), 1000000000 + MIN(sortIndex))"
 private const val SERIES_GROUP_ORDER = "COALESCE((SELECT k.addedAt FROM vod_mark k WHERE k.playlistId = :playlistId AND k.itemKey = 'scat:' || IFNULL(category, '') AND k.kind = 4), 1000000000 + MIN(sortIndex))"
@@ -175,6 +178,23 @@ interface VodDao {
 
     @Query("SELECT * FROM series WHERE playlistId = :playlistId AND NOT $SERIES_GROUP_HIDDEN AND NOT $SERIES_ADULT AND name LIKE '%' || :query || '%' ORDER BY sortIndex LIMIT :limit")
     suspend fun findSeries(playlistId: Long, query: String, limit: Int = 20): List<SeriesEntity>
+
+    /**
+     * The start screen's search, accents or not: [plain] is what was typed without them, [open] the same with "_" (any one
+     * letter) where one could be, which sorts out most rows before the names are compared without accents. Titles that
+     * begin with it come first.
+     */
+    @Query(
+        """SELECT * FROM movie WHERE playlistId = :playlistId AND name LIKE '%' || :open || '%' AND $PLAIN_NAME LIKE '%' || :plain || '%' AND NOT $MOVIE_GROUP_HIDDEN AND NOT $MOVIE_ADULT
+           ORDER BY ($PLAIN_NAME LIKE :plain || '%') DESC, sortIndex LIMIT :limit""",
+    )
+    suspend fun findMoviesPlain(playlistId: Long, open: String, plain: String, limit: Int): List<MovieEntity>
+
+    @Query(
+        """SELECT * FROM series WHERE playlistId = :playlistId AND name LIKE '%' || :open || '%' AND $PLAIN_NAME LIKE '%' || :plain || '%' AND NOT $SERIES_GROUP_HIDDEN AND NOT $SERIES_ADULT
+           ORDER BY ($PLAIN_NAME LIKE :plain || '%') DESC, sortIndex LIMIT :limit""",
+    )
+    suspend fun findSeriesPlain(playlistId: Long, open: String, plain: String, limit: Int): List<SeriesEntity>
 
     /** Discussion #176: series whose name, cast, director, genre or plot has [query]; name matches first. */
     @Query(

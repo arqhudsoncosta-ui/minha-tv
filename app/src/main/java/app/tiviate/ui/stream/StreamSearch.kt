@@ -69,7 +69,7 @@ internal fun SearchContent(pid: Long, livePid: Long, rowsFocus: FocusRequester) 
         busy = true
         delay(350)
         found = Found(
-            q, byName(q, { it.name }) { query, limit -> vod.findMovies(pid, query, limit) }, byName(q, { it.name }) { query, limit -> vod.findSeries(pid, query, limit) },
+            q, vod.findMoviesPlain(pid, openLetters(q), plain(q), FOUND), vod.findSeriesPlain(pid, openLetters(q), plain(q), FOUND),
             runCatching { graph.channels.searchChannels(livePid, q, true).take(FOUND) }.getOrDefault(emptyList()),
         )
         busy = false
@@ -117,14 +117,5 @@ internal fun SearchContent(pid: Long, livePid: Long, rowsFocus: FocusRequester) 
 private val MARKS = Regex("\\p{Mn}+")
 internal fun plain(s: String): String = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(MARKS, "").lowercase()
 
-/**
- * Titles whose name has [q], accents or not: SQLite tells "familia" from "família", so the letters that carry accents are
- * asked for as "any letter" and the answers compared here.
- */
-internal suspend fun <T> byName(q: String, name: (T) -> String, ask: suspend (String, Int) -> List<T>): List<T> {
-    val exact = ask(q, FOUND)
-    val open = plain(q).map { if (it in "aeioucn") '_' else it }.joinToString("")
-    if (exact.size >= FOUND || open.count(Char::isLetterOrDigit) < 2) return exact
-    val wanted = plain(q)
-    return (exact + ask(open, 600).filter { wanted in plain(name(it)) }).distinct().take(FOUND)
-}
+/** [q] with "_", any one letter to SQLite, where a name could have an accent. */
+internal fun openLetters(q: String): String = plain(q).map { if (it in "aeioucn") '_' else it }.joinToString("")
