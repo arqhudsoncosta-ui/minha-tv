@@ -1,0 +1,36 @@
+name: APK
+on:
+  push:
+    branches: [minha-tv, main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      # The same debug key each time, so a new APK installs over the old one.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore
+      - run: chmod +x gradlew
+      - run: ./gradlew :app:assembleRelease --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minha-tv-apk
+          path: app/build/outputs/apk/release/*.apk
+      # One fixed address, always the newest APK: releases/latest/download/minha-tv.apk
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/*.apk minha-tv.apk
+          gh release create "build-${{ github.run_number }}" minha-tv.apk --target "$GITHUB_SHA" --title "Minha TV ${{ github.run_number }}" --notes "APK para Android TV" --latest
+      - run: ./gradlew :core:test
+      - run: ./gradlew :app:testDebugUnitTest --tests 'app.tiviate.data.xtream.*' --tests 'app.tiviate.data.sync.*'

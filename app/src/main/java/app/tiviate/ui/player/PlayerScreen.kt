@@ -549,7 +549,10 @@ fun PlayerScreen() {
             phoneFullscreen -> leaveFullscreen()
             // Sports Mode: Sports is the home Back returns to.
             app.tiviate.ui.search.SportsMode.on -> nav.push(Screen.Sports)
+            // Live TV opened from the start screen's menu: Back returns to it.
+            app.tiviate.ui.stream.StreamNav.enabled && app.tiviate.ui.stream.StreamNav.fromLive -> nav.push(Screen.Home)
             settings.guideScreen -> nav.push(Screen.Guide)
+            app.tiviate.ui.stream.StreamNav.enabled -> nav.push(Screen.Home)
             !settings.confirmExit || SystemClock.uptimeMillis() - lastBackAt < 2_000 -> (context as? Activity)?.finish()
             else -> {
                 lastBackAt = SystemClock.uptimeMillis()

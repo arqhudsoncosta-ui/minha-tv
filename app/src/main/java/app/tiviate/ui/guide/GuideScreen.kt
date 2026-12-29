@@ -445,6 +445,7 @@ private fun GuideScreenBody() {
         when {
             // "Back in the TV guide returns to the channel" (Settings, GitHub #63): Back goes between the video and the guide.
             settings.guideBackToVideo && current != null -> nav.replaceAll(app.tiviate.ui.Screen.Player)
+            app.tiviate.ui.stream.StreamNav.enabled -> nav.push(Screen.Home)
             !settings.confirmExit || System.currentTimeMillis() - lastBackAt < 2_000 -> activity?.finish()
             else -> {
                 lastBackAt = System.currentTimeMillis()
@@ -504,7 +505,14 @@ private fun GuideScreenBody() {
                     onSearch = { side = SideNav.GRID; nav.push(Screen.Search) },
                     onTv = { side = SideNav.GROUPS },
                     onSettings = { side = SideNav.GRID; nav.push(Screen.Settings) },
-                    onLibrary = if (libraryCount > 0 && !kids) ({ side = SideNav.GRID; GuideLaunch.menuOnLibrary = true; nav.push(Screen.Library) }) else null,
+                    onLibrary = if (libraryCount > 0 && !kids) ({
+                        side = SideNav.GRID
+                        if (app.tiviate.ui.stream.StreamNav.enabled) { app.tiviate.ui.stream.StreamNav.section = app.tiviate.ui.stream.StreamSection.MOVIES; nav.push(Screen.Home) }
+                        else { GuideLaunch.menuOnLibrary = true; nav.push(Screen.Library) }
+                    }) else null,
+                    onHome = if (app.tiviate.ui.stream.StreamNav.enabled) ({
+                        side = SideNav.GRID; app.tiviate.ui.stream.StreamNav.section = app.tiviate.ui.stream.StreamSection.HOME; nav.push(Screen.Home)
+                    }) else null,
                     onRecordings = { side = SideNav.GRID; nav.push(Screen.Recordings) },
                     onSports = if (settings.showSports && (hasGuide || settings.sports.sportsScores)) ({ side = SideNav.GRID; nav.push(Screen.Sports) }) else null,
                     onRadar = if (settings.showRadar && hasGuide && !kids) ({ side = SideNav.GRID; nav.push(Screen.Radar) }) else null,

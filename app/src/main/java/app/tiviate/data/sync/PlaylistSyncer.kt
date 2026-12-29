@@ -5,7 +5,6 @@ import app.tiviate.core.match.NameEditor
 import app.tiviate.core.match.QualityFamily
 import app.tiviate.core.match.StableKeyAssigner
 import app.tiviate.core.xtream.XtreamCredentials
-import app.tiviate.core.xtream.XtreamJson
 import app.tiviate.core.xtream.XtreamUrls
 import app.tiviate.data.db.ChannelEntity
 import app.tiviate.data.db.PlaylistEntity
@@ -194,7 +193,7 @@ class PlaylistSyncer(
     ): PlaylistSyncResult {
         val main = login?.server?.let(XtreamUrls::normalizeServer) ?: XtreamUrls.normalizeServer(requireNotNull(p.xtreamServer))
         var creds = login?.copy(server = main) ?: XtreamCredentials(main, requireNotNull(p.xtreamUser), requireNotNull(p.xtreamPass))
-        fun account(c: XtreamCredentials) = http.getOrThrow(XtreamUrls.api(c), p.userAgent, "Account").use { XtreamJson.account(it.body.source()) }
+        fun account(c: XtreamCredentials) = app.tiviate.data.xtream.XtreamClient(http).account(c, p.userAgent)
         val account = try {
             account(creds)
         } catch (e: SyncException) {
@@ -212,8 +211,7 @@ class PlaylistSyncer(
         if (!account.authorized) throw SyncException("Xtream login failed — check the server, username and password")
         val ext = XtreamUrls.preferredExtension(account.allowedFormats, p.preferHls)
 
-        val categoryList = http.getOrThrow(XtreamUrls.api(creds, "get_live_categories"), p.userAgent, "Categories")
-            .use { XtreamJson.categories(it.body.source()) }
+        val categoryList = app.tiviate.data.xtream.XtreamClient(http).liveCategories(creds, p.userAgent)
         // No groups this time although the playlist had them: a provider error page, not a real change.
         // Going on would strip every channel of its group (and bring back channels of hidden groups).
         if (categoryList.isEmpty() && db.channels().hasGroupsBlocking(p.id)) {
@@ -237,54 +235,52 @@ class PlaylistSyncer(
         val placedByIds = HashSet<Long>()
         var loaded = 0
         // The whole channel list in one answer: big accounts take a while to send it.
-        val count = slowHttp.getOrThrow(XtreamUrls.api(creds, "get_live_streams"), p.userAgent, "Channels").use { response ->
-            XtreamJson.liveStreams(response.body.source()) { s ->
-                // provider "num" values often repeat; list order keeps number entry unambiguous. A channel listed in
-                // several groups has one number: its rows are one channel, and later channels keep their numbers.
-                val position = loaded + 1
-                val before = writer.count
-                fun row(key: String, categoryId: String?, group: String?) = ChannelEntity(
-                    playlistId = writer.playlistId,
-                    stableKey = key,
-                    number = position,
-                    name = s.name,
-                    groupName = group,
-                    logoUrl = s.icon,
-                    streamUrl = XtreamUrls.live(creds, s.streamId, ext),
-                    tvgId = s.epgChannelId,
-                    tvgName = null,
-                    userAgent = null,
-                    referrer = null,
-                    epgRef = null,
-                    logoFallback = null,
-                    catchupDays = if (s.tvArchive) s.tvArchiveDays else null,
-                    catchupType = if (s.tvArchive) "xc" else null,
-                    sortIndex = ((categoryId?.let(rank::get) ?: categoryList.size) * band + position)
-                        .coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-                    syncStamp = writer.stamp,
-                )
-                // Newer panels put a stream in several groups (category_ids). Its first known group keeps the key it
-                // always had ("x:<id>"), so favourites and history stay attached; each other group gets a row of its own
-                // ("x:<id>@<category>", not a "#k" repeat, so "Play a channel's repeats as its sources" keeps it in that group).
-                val ids = (listOfNotNull(s.categoryId) + s.otherCategoryIds).map { categoryOf(it) ?: it }
-                val primary = ids.firstOrNull { it in categories } ?: s.categoryId
-                val group = primary?.let(categories::get)
-                // Some panels also list the stream once per group as separate items: a group category_ids already
-                // gave it is not added again, but a plain repeat in the same group still is (it gets "#k" as before).
-                val primarySlot = group?.let { place(s.streamId, it) }
-                if (primarySlot == null || primarySlot !in placedByIds) {
-                    writer.add(row(keys.keyFor(if (m3uKeys) null else s.streamId, s.epgChannelId, s.name, group), primary, group))
-                    primarySlot?.let(placed::add)
-                }
-                for (id in ids) {
-                    val other = categories[id] ?: continue
-                    val slot = place(s.streamId, other)
-                    if (!placed.add(slot)) continue
-                    placedByIds += slot
-                    writer.add(row("x:${s.streamId}@$id", id, other))
-                }
-                if (writer.count > before) loaded++
+        val count = app.tiviate.data.xtream.XtreamClient(slowHttp).liveStreams(creds, p.userAgent) { s ->
+            // provider "num" values often repeat; list order keeps number entry unambiguous. A channel listed in
+            // several groups has one number: its rows are one channel, and later channels keep their numbers.
+            val position = loaded + 1
+            val before = writer.count
+            fun row(key: String, categoryId: String?, group: String?) = ChannelEntity(
+                playlistId = writer.playlistId,
+                stableKey = key,
+                number = position,
+                name = s.name,
+                groupName = group,
+                logoUrl = s.icon,
+                streamUrl = XtreamUrls.live(creds, s.streamId, ext),
+                tvgId = s.epgChannelId,
+                tvgName = null,
+                userAgent = null,
+                referrer = null,
+                epgRef = null,
+                logoFallback = null,
+                catchupDays = if (s.tvArchive) s.tvArchiveDays else null,
+                catchupType = if (s.tvArchive) "xc" else null,
+                sortIndex = ((categoryId?.let(rank::get) ?: categoryList.size) * band + position)
+                    .coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                syncStamp = writer.stamp,
+            )
+            // Newer panels put a stream in several groups (category_ids). Its first known group keeps the key it
+            // always had ("x:<id>"), so favourites and history stay attached; each other group gets a row of its own
+            // ("x:<id>@<category>", not a "#k" repeat, so "Play a channel's repeats as its sources" keeps it in that group).
+            val ids = (listOfNotNull(s.categoryId) + s.otherCategoryIds).map { categoryOf(it) ?: it }
+            val primary = ids.firstOrNull { it in categories } ?: s.categoryId
+            val group = primary?.let(categories::get)
+            // Some panels also list the stream once per group as separate items: a group category_ids already
+            // gave it is not added again, but a plain repeat in the same group still is (it gets "#k" as before).
+            val primarySlot = group?.let { place(s.streamId, it) }
+            if (primarySlot == null || primarySlot !in placedByIds) {
+                writer.add(row(keys.keyFor(if (m3uKeys) null else s.streamId, s.epgChannelId, s.name, group), primary, group))
+                primarySlot?.let(placed::add)
             }
+            for (id in ids) {
+                val other = categories[id] ?: continue
+                val slot = place(s.streamId, other)
+                if (!placed.add(slot)) continue
+                placedByIds += slot
+                writer.add(row("x:${s.streamId}@$id", id, other))
+            }
+            if (writer.count > before) loaded++
         }
         return PlaylistSyncResult(count, 0, XtreamUrls.xmltv(creds), account.timezone)
     }

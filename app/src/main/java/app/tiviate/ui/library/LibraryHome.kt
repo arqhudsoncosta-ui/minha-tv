@@ -230,7 +230,7 @@ fun LibraryScreen() {
 
 /** A Continue watching card's menu: take it off the row (watching it again brings it back). */
 @Composable
-private fun ResumeMenu(card: Resume, onRemove: () -> Unit, onClose: () -> Unit) {
+internal fun ResumeMenu(card: Resume, onRemove: () -> Unit, onClose: () -> Unit) {
     val graph = LocalGraph.current
     androidx.activity.compose.BackHandler(onBack = onClose)
     // The rows behind stay out of reach while it is open.
@@ -533,7 +533,7 @@ private fun HomeRows(
 
 /** A tab with nothing in it: says so, why when the provider's list failed to load, and offers to load it again. */
 @Composable
-private fun EmptyLibrary(pid: Long, series: Boolean) {
+internal fun EmptyLibrary(pid: Long, series: Boolean) {
     val graph = LocalGraph.current
     val nav = LocalNavigator.current
     // Titles there, but every group of the tab hidden.

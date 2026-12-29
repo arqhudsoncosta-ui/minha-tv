@@ -24,6 +24,10 @@ data class TmdbDetails(
     val recommendations: List<TmdbTitle>,
     /** The age rating for the viewer's country, else the US one ("PG-13", "16", "TV-MA"); D#177. */
     val certification: String? = null,
+    /** The title drawn as its own lettering, on a transparent picture; in the viewer's language when there is one. */
+    val logo: String? = null,
+    val rating: Double? = null,
+    val genres: List<String> = emptyList(),
 )
 
 /**
@@ -60,7 +64,7 @@ object TmdbJson {
     fun best(hits: List<TmdbHit>, name: String, year: Int?): TmdbHit? =
         hits.filter { TitleCleaner.same(it.title, name) }.firstOrNull { year == null || (it.year != null && abs(it.year - year) <= 1) }
 
-    fun details(src: BufferedSource, kind: Kind, country: String = "US"): TmdbDetails {
+    fun details(src: BufferedSource, kind: Kind, country: String = "US", language: String = "en"): TmdbDetails {
         val r = reader(src)
         var id = 0L
         var imdb: String? = null
@@ -70,11 +74,26 @@ object TmdbJson {
         val cast = ArrayList<TmdbCast>()
         val recs = ArrayList<TmdbTitle>()
         val ratings = HashMap<String, String>() // country → rating
+        val logos = ArrayList<Pair<String?, String>>() // language → picture
+        val genres = ArrayList<String>()
+        var vote: Double? = null
         r.beginObject()
         while (r.hasNext()) {
             when (r.nextName()) {
                 "id" -> id = long(r) ?: 0
                 "imdb_id" -> imdb = string(r)
+                "vote_average" -> vote = string(r)?.toDoubleOrNull()?.takeIf { it > 0 }
+                "genres" -> array(r) { item(r).title.takeIf { it.isNotEmpty() }?.let { genres += it } }
+                "images" -> obj(r) { name ->
+                    if (name != "logos") return@obj false
+                    array(r) {
+                        var where: String? = null
+                        var path: String? = null
+                        obj(r) { f -> when (f) { "iso_639_1" -> { where = string(r); true }; "file_path" -> { path = string(r); true }; else -> false } }
+                        path?.let { logos += where to it }
+                    }
+                    true
+                }
                 // D#177: films' ratings per country (release_dates), series' (content_ratings).
                 "release_dates", "content_ratings" -> obj(r) { name ->
                     if (name != "results") return@obj false
@@ -113,6 +132,12 @@ object TmdbJson {
         return TmdbDetails(
             id, imdb, overview, backdrop, poster, cast.filter { it.name.isNotEmpty() }, recs.filter { it.title.isNotEmpty() },
             certification = ratings[country.uppercase()] ?: ratings["US"],
+            // TMDB lists the best voted first; it makes no smaller sizes of an SVG.
+            logo = logos.filter { !it.second.endsWith(".svg", ignoreCase = true) }.let { all ->
+                (all.firstOrNull { it.first == language } ?: all.firstOrNull { it.first == "en" } ?: all.firstOrNull())?.second
+            },
+            rating = vote,
+            genres = genres,
         )
     }
 

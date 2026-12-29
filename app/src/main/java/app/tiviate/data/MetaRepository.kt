@@ -118,10 +118,11 @@ class MetaRepository(
         // D#177: with the age ratings (films' release_dates, series' content_ratings); a new cache name, so pages kept from
         // before come again with them.
         val ratings = if (kind == Kind.MOVIE) "release_dates" else "content_ratings"
-        val body = cached("tmdb_title2", "$path|${hit.id}|$lang", DAYS_14) {
-            get("${MetaEndpoints.tmdb}/$path/${hit.id}?api_key=${enc(k)}&language=${enc(lang)}&append_to_response=credits,recommendations,external_ids,$ratings")
+        // "3": with the logos.
+        val body = cached("tmdb_title3", "$path|${hit.id}|$lang", DAYS_14) {
+            get("${MetaEndpoints.tmdb}/$path/${hit.id}?api_key=${enc(k)}&language=${enc(lang)}&append_to_response=credits,recommendations,external_ids,images,$ratings&include_image_language=${enc(lang.take(2))},en,null")
         } ?: return@withContext null
-        runCatching { TmdbJson.details(buffer(body), kind, Locale.getDefault().country.ifEmpty { "US" }) }.getOrNull()
+        runCatching { TmdbJson.details(buffer(body), kind, Locale.getDefault().country.ifEmpty { "US" }, lang.take(2)) }.getOrNull()
     }
 
     /**
@@ -173,6 +174,20 @@ class MetaRepository(
         val k = key(Service.TMDB) ?: return@withContext emptyList()
         val body = cached("tmdb_trending", "day", HOURS_6) { get("${MetaEndpoints.tmdb}/trending/all/day?api_key=${enc(k)}") } ?: return@withContext emptyList()
         runCatching { TmdbJson.trending(buffer(body)) }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Today's most watched of one [kind], in order, each by its name in the viewer's language and then in English: a
+     * playlist can use either. Look them up with [LibraryRepository.findInLibrary], which keeps the first match.
+     */
+    suspend fun trending(kind: Kind): List<TmdbTitle> = withContext(Dispatchers.IO) {
+        val k = key(Service.TMDB) ?: return@withContext emptyList()
+        val path = if (kind == Kind.MOVIE) "movie" else "tv"
+        val lists = listOf(language(), "en-US").distinct().map { lang ->
+            val body = cached("tmdb_trending", "$path|$lang", HOURS_6) { get("${MetaEndpoints.tmdb}/trending/$path/day?api_key=${enc(k)}&language=${enc(lang)}") }
+            body?.let { runCatching { TmdbJson.trending(buffer(it)) }.getOrNull() }.orEmpty()
+        }
+        (0 until lists.maxOf { it.size }).flatMap { i -> lists.mapNotNull { it.getOrNull(i) } }.distinct()
     }
 
     /** A TMDB picture's address; [size]: "w185" (faces), "w342" (posters), "w780" (backdrops). */

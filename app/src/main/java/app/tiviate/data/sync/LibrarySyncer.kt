@@ -2,9 +2,6 @@ package app.tiviate.data.sync
 
 import app.tiviate.core.xtream.XtreamCategory
 import app.tiviate.core.xtream.XtreamCredentials
-import app.tiviate.core.xtream.XtreamJson
-import app.tiviate.core.xtream.XtreamUrls
-import app.tiviate.core.xtream.XtreamVodJson
 import app.tiviate.data.LibraryRepository
 import app.tiviate.data.db.MovieEntity
 import app.tiviate.data.db.PlaylistEntity
@@ -35,6 +32,7 @@ class LibrarySyncer(
 
     /** Big panels take a while to start sending these lists: more patience than for the live channels. */
     private val slow = http.newBuilder().readTimeout(90, TimeUnit.SECONDS).build()
+    private val xtream = app.tiviate.data.xtream.XtreamClient(slow)
 
     /**
      * Returns how many films and series were loaded (0 for playlists without an Xtream login). Films and series load on their own:
@@ -70,17 +68,14 @@ class LibrarySyncer(
     }
 
     private fun syncMovies(p: PlaylistEntity, creds: XtreamCredentials, stamp: Long, adult: MutableSet<Long>): Int {
-        val http = slow
-        val movieCats = rank(http.getOrThrow(XtreamUrls.api(creds, "get_vod_categories"), p.userAgent, "Movie groups").use { XtreamJson.categories(it.body.source()) })
+        val movieCats = rank(xtream.movieCategories(creds, p.userAgent))
         val movies = ArrayList<MovieEntity>(BATCH)
         var position = 0
-        val movieCount = http.getOrThrow(XtreamUrls.api(creds, "get_vod_streams"), p.userAgent, "Movies").use { response ->
-            XtreamVodJson.movies(response.body.source()) { m ->
-                val (category, rank) = movieCats[m.categoryId] ?: (null to movieCats.size)
-                movies += MovieEntity(p.id, m.streamId, m.name, category, m.poster, m.rating, m.extension, m.addedAt, sortIndex(rank, ++position), stamp)
-                if (m.adult) adult += m.streamId
-                if (movies.size >= BATCH) { db.vod().upsertMoviesBlocking(ArrayList(movies)); movies.clear() }
-            }
+        val movieCount = xtream.movies(creds, p.userAgent) { m ->
+            val (category, rank) = movieCats[m.categoryId] ?: (null to movieCats.size)
+            movies += MovieEntity(p.id, m.streamId, m.name, category, m.poster, m.rating, m.extension, m.addedAt, sortIndex(rank, ++position), stamp)
+            if (m.adult) adult += m.streamId
+            if (movies.size >= BATCH) { db.vod().upsertMoviesBlocking(ArrayList(movies)); movies.clear() }
         }
         if (movies.isNotEmpty()) db.vod().upsertMoviesBlocking(movies)
         // Only after the list arrived in full: what the provider dropped goes.
@@ -89,20 +84,17 @@ class LibrarySyncer(
     }
 
     private fun syncSeries(p: PlaylistEntity, creds: XtreamCredentials, stamp: Long, adult: MutableSet<Long>): Int {
-        val http = slow
-        val seriesCats = rank(http.getOrThrow(XtreamUrls.api(creds, "get_series_categories"), p.userAgent, "Series groups").use { XtreamJson.categories(it.body.source()) })
+        val seriesCats = rank(xtream.seriesCategories(creds, p.userAgent))
         val series = ArrayList<SeriesEntity>(BATCH)
         var position = 0
-        val seriesCount = http.getOrThrow(XtreamUrls.api(creds, "get_series"), p.userAgent, "Series").use { response ->
-            XtreamVodJson.series(response.body.source()) { s ->
-                val (category, rank) = seriesCats[s.categoryId] ?: (null to seriesCats.size)
-                series += SeriesEntity(
-                    p.id, s.seriesId, s.name, category, s.cover, s.plot, s.rating, s.genre, s.year, sortIndex(rank, ++position), stamp,
-                    backdrop = s.backdrop, trailer = s.trailer, lastModified = s.lastModified, castNames = s.cast, director = s.director,
-                )
-                if (s.adult) adult += s.seriesId
-                if (series.size >= BATCH) { db.vod().upsertSeriesBlocking(ArrayList(series)); series.clear() }
-            }
+        val seriesCount = xtream.series(creds, p.userAgent) { s ->
+            val (category, rank) = seriesCats[s.categoryId] ?: (null to seriesCats.size)
+            series += SeriesEntity(
+                p.id, s.seriesId, s.name, category, s.cover, s.plot, s.rating, s.genre, s.year, sortIndex(rank, ++position), stamp,
+                backdrop = s.backdrop, trailer = s.trailer, lastModified = s.lastModified, castNames = s.cast, director = s.director,
+            )
+            if (s.adult) adult += s.seriesId
+            if (series.size >= BATCH) { db.vod().upsertSeriesBlocking(ArrayList(series)); series.clear() }
         }
         if (series.isNotEmpty()) db.vod().upsertSeriesBlocking(series)
         db.vod().deleteStaleSeriesBlocking(p.id, stamp)

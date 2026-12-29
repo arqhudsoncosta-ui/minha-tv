@@ -27,7 +27,6 @@ import app.tiviate.core.meta.TitleCleaner
 import app.tiviate.core.meta.TmdbTitle
 import kotlin.math.abs
 import app.tiviate.data.db.WatchProgressEntity
-import app.tiviate.data.sync.getOrThrow
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -95,7 +94,7 @@ class LibraryRepository(
             ?.let { return@withContext it }
         if (offline) return@withContext XtreamDetails()
         runCatching {
-            val body = http.getOrThrow(XtreamUrls.api(creds(p), "get_vod_info") + "&vod_id=$streamId", p.userAgent, "Film").use { it.body.string() }
+            val body = app.tiviate.data.xtream.XtreamClient(http).movieInfo(creds(p), p.userAgent, streamId).use { it.string() }
             XtreamVodJson.movieDetails(okio.Buffer().writeUtf8(body)).also {
                 db.withTransaction {
                     db.vod().cache(app.tiviate.data.db.MetaCacheEntity(VOD_INFO, key, body, now))
@@ -120,10 +119,10 @@ class LibraryRepository(
             ?.takeIf { lastModified != null || now - it.fetchedAt < SERIES_INFO_UNDATED_MS }
             ?.let { runCatching { XtreamVodJson.seriesInfo(okio.Buffer().writeUtf8(it.json)) }.getOrNull() }
         val info = stored ?: if (p.type == PlaylistType.STALKER) portalSeriesInfo(p, seriesId)
-        else client.getOrThrow(XtreamUrls.api(creds(p), "get_series_info") + "&series_id=$seriesId", p.userAgent, "Series").use { r ->
+        else app.tiviate.data.xtream.XtreamClient(client).seriesInfo(creds(p), p.userAgent, seriesId).use { r ->
             // Too big to keep: read as it comes, as for any series (not held in memory whole, as a kept one is).
-            if (!saved || r.body.contentLength() >= SERIES_INFO_MAX) return@use XtreamVodJson.seriesInfo(r.body.source())
-            val body = okio.Buffer().also { it.writeAll(r.body.source()) }
+            if (!saved || r.contentLength() >= SERIES_INFO_MAX) return@use XtreamVodJson.seriesInfo(r.source())
+            val body = okio.Buffer().also { it.writeAll(r.source()) }
             val bytes = body.size
             val json = body.readUtf8()
             XtreamVodJson.seriesInfo(okio.Buffer().writeUtf8(json)).also {

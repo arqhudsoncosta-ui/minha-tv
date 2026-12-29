@@ -17,3 +17,7 @@ This product includes software developed by third parties:
 - MBassador (used by smbj) — MIT License — Benjamin Diedrichsen; SLF4J API — MIT License — QOS.ch
 
 Tiviate does not contain code, images or text from TiviMate or any other proprietary player.
+
+Minha TV is a modified version of Tiviate (based on commit 3306280, version 0.9.28), changed from 28 December 2026:
+a streaming-style start screen for TVs, an Xtream client over Retrofit, and its own name and package. Same licence, GPL-3.0.
+- Retrofit — Apache License 2.0 — Square, Inc.

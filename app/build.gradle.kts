@@ -16,18 +16,19 @@ android {
     // (com.amitdevstudio.couchwave, kept from its first name, Couchwave TV), targeting Android 16 as new Play apps must.
     val play = project.hasProperty("play")
     defaultConfig {
-        applicationId = if (play) "com.amitdevstudio.couchwave" else "app.tiviate"
+        applicationId = if (play) "com.amitdevstudio.couchwave" else "br.minhatv.player"
         minSdk = 24
         targetSdk = if (play) 36 else 35
-        versionCode = 79
-        versionName = if (play) "1.4.0" else "0.9.28"
-        resValue("string", "app_name", if (play) "TVphile" else "Tiviate")
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+        versionName = if (play) "1.4.0" else "0.1.0"
+        resValue("string", "app_name", if (play) "TVphile" else "Minha TV")
         testInstrumentationRunner = "app.tiviate.TiviateTestRunner"
         // Each instrumented test runs in a fresh process with cleared app data.
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
         // F-Droid builds (-Pfdroid) leave updates to F-Droid: no GitHub check and no install permission.
+        // This fork never offers the original's updates: its APK is another app, signed by someone else.
         // Google Play builds leave them to Play, and also go without donation links and starting with the TV.
-        buildConfigField("boolean", "SELF_UPDATE", (!project.hasProperty("fdroid") && !play).toString())
+        buildConfigField("boolean", "SELF_UPDATE", "false")
         buildConfigField("boolean", "PLAY", play.toString())
     }
     if (project.hasProperty("fdroid")) sourceSets["release"].manifest.srcFile("src/fdroid/AndroidManifest.xml")
@@ -60,7 +61,8 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.findByName("release")
+            // Without a key of your own (keystore.properties): the debug key, so the fast, optimised build still installs.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -128,6 +130,8 @@ dependencies {
     implementation(libs.paging.runtime)
     implementation(libs.paging.compose)
     implementation(libs.okhttp)
+    // The Xtream Codes API (data/xtream/XtreamClient.kt), over the same OkHttp client.
+    implementation(libs.retrofit)
     implementation(libs.work.runtime)
     implementation(libs.datastore.preferences)
     implementation(libs.media3.exoplayer)
@@ -135,7 +139,6 @@ dependencies {
     // rtsp:// channels (IP cameras, some providers): report #132 crashed on one.
     implementation(libs.media3.exoplayer.rtsp)
     // DASH (.mpd): most DRM-protected channels (Widevine, ClearKey, PlayReady) come this way.
-    implementation(libs.media3.exoplayer.dash)
     implementation(libs.media3.exoplayer.dash)
     implementation(libs.media3.datasource.okhttp)
     implementation(libs.media3.ui)

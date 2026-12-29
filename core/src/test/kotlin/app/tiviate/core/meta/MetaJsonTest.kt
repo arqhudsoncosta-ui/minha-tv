@@ -9,6 +9,19 @@ import org.junit.Test
 
 class MetaJsonTest {
 
+    @Test
+    fun theLogoComesInTheViewersLanguageElseInEnglish() {
+        val json = """{"id":1,"vote_average":7.9,"genres":[{"id":1,"name":"Drama"}],"images":{"backdrops":[{"file_path":"/b.jpg"}],"logos":[
+            {"iso_639_1":"en","file_path":"/en.png"},{"iso_639_1":"pt","file_path":"/pt.svg"},{"iso_639_1":"pt","file_path":"/pt.png"}]}}"""
+        fun logo(language: String) = TmdbJson.details(Buffer().writeUtf8(json), Kind.TV, language = language).logo
+        assertEquals("/pt.png", logo("pt"))
+        assertEquals("/en.png", logo("de"))
+        val d = TmdbJson.details(Buffer().writeUtf8(json), Kind.TV)
+        assertEquals(7.9, d.rating!!, 0.0)
+        assertEquals(listOf("Drama"), d.genres)
+        assertNull(TmdbJson.details(Buffer().writeUtf8("""{"id":2}"""), Kind.TV).logo)
+    }
+
     /** D#177: the age rating for the viewer's country, else the US one; series' ratings too. */
     @Test
     fun ageRatingsComeForTheViewersCountryElseTheUs() {

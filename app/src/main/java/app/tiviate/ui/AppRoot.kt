@@ -113,7 +113,11 @@ fun AppRoot() {
         // TV: start on the guide (Back goes fullscreen). Phones open on their Live screen (video and list).
         // Settings → Sports → Open Tiviate in Sports Mode: Sports is the home (Back from it leaves for the usual start).
         val sportsMode = !opening && settings.sports.sportsMode && settings.showSports
-        if (!opening && !sportsMode && !settings.startFullscreen && settings.guideScreen && !phoneLayout) nav.push(Screen.Guide)
+        app.tiviate.ui.stream.StreamNav.enabled = formFactor == FormFactor.TV && !graph.profiles.kidsOn.first()
+        if (!opening && !sportsMode && !settings.startFullscreen) {
+            if (app.tiviate.ui.stream.StreamNav.enabled) nav.push(Screen.Home)
+            else if (settings.guideScreen && !phoneLayout) nav.push(Screen.Guide)
+        }
         app.tiviate.ui.search.SportsMode.on = sportsMode
         // A sports notification tapped: Sports, on its game (over the usual start screen).
         if (sportsMode || (!opening && app.tiviate.ui.search.SportsMode.pendingGame != null)) nav.push(Screen.Sports)
@@ -257,6 +261,7 @@ fun AppRoot() {
             }
             // A kids profile (Settings → Profiles): only live TV, the guide, Search and Sports without the PIN.
             val kids by graph.profiles.kidsOn.collectAsState(initial = false)
+            LaunchedEffect(kids, formFactor) { app.tiviate.ui.stream.StreamNav.enabled = formFactor == FormFactor.TV && !kids }
             // With no PIN (forgotten and recovered) nothing could open it: the kids profile then asks nothing.
             val grownUpsOnly = kids && !unlocked && appSettings.pinHash != null && nav.current !in KIDS_SCREENS
             val settingsLocked = grownUpsOnly || (nav.current == Screen.Settings && appSettings.lockSettings && appSettings.pinHash != null && !unlocked)
@@ -267,7 +272,7 @@ fun AppRoot() {
             val askProfile by graph.askProfile.collectAsState()
             var askedAtStart by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
             LaunchedEffect(appSettings.profiles, nav.current) {
-                if (!askedAtStart && appSettings.profiles && nav.current == Screen.Player) {
+                if (!askedAtStart && appSettings.profiles && (nav.current == Screen.Player || nav.current == Screen.Home)) {
                     askedAtStart = true
                     if (graph.db.profiles().all().size > 1) graph.askProfile.value = true
                 }
@@ -352,6 +357,7 @@ fun AppRoot() {
             }
             when (val screen = nav.current) {
                 Screen.Loading -> Unit
+                Screen.Home -> Kept(screen) { app.tiviate.ui.stream.StreamHomeScreen() }
                 Screen.Welcome -> WelcomeScreen()
                 is Screen.AddPlaylist -> AddPlaylistScreen(screen.type, screen.editId)
                 is Screen.Syncing -> SyncingScreen(screen.playlistId, screen.isEdit)

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.FiberManualRecord
@@ -395,6 +396,8 @@ fun NavRail(
     /** The viewer's order of the entries and the hidden ones (Settings → Side menu, GitHub #198). */
     order: List<String> = app.tiviate.data.DEFAULT_MENU_ENTRIES,
     hidden: Set<String> = emptySet(),
+    /** The streaming home (TV), always first. */
+    onHome: (() -> Unit)? = null,
 ) {
     val movable = buildMap {
         put("rail_search", RailEntryRow(Icons.Rounded.Search, t("Search"), "rail_search", onSearch))
@@ -408,6 +411,7 @@ fun NavRail(
     // TV and the screen the menu is on never hide: the menu would lose its way back.
     val kept = setOf("rail_tv", if (here == RailItem.LIBRARY) "rail_library" else "rail_tv")
     val top = buildList {
+        onHome?.let { add(RailEntryRow(Icons.Rounded.Home, t("Home"), "rail_home", it)) }
         onPlaylists?.let { add(RailEntryRow(Icons.Rounded.PlaylistPlay, playlistName ?: t("Playlists"), "rail_playlists", it)) }
         order.filter { it in kept || it !in hidden }.mapNotNullTo(this) { movable[it] }
     }

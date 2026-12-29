@@ -930,7 +930,7 @@ class Assistant internal constructor(
 
     private suspend fun appInfo(s: AppSettings): String {
         val version = app.tiviate.BuildConfig.VERSION_NAME
-        val latest = runCatching { kotlinx.coroutines.withTimeout(8_000) { app.tiviate.data.update.UpdateChecker.latest(graph.http, s.testBuilds) } }.getOrNull()
+        val latest = if (!app.tiviate.BuildConfig.SELF_UPDATE) null else runCatching { kotlinx.coroutines.withTimeout(8_000) { app.tiviate.data.update.UpdateChecker.latest(graph.http, s.testBuilds) } }.getOrNull()
         return JSONObject().put("version", version).apply {
             if (latest != null) put("update", if (app.tiviate.data.update.UpdateChecker.isNewer(latest.version, version, s.testBuilds)) "Version ${latest.version} is out: Settings › About › Check for updates" else "This is the latest version")
         }.toString()

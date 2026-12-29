@@ -59,7 +59,9 @@ fun SyncingScreen(playlistId: Long, isEdit: Boolean = false) {
             graph.settings.update { it.copy(activePlaylistId = playlistId, lastChannelKey = null, lastGroup = null) }
             graph.player.stop()
             nav.replaceAll(Screen.Player)
-            if (graph.settings.settings.first().let { !it.startFullscreen && it.guideScreen }) nav.push(Screen.Guide)
+            val s = graph.settings.settings.first()
+            if (app.tiviate.ui.stream.StreamNav.enabled) nav.push(Screen.Home)
+            else if (!s.startFullscreen && s.guideScreen) nav.push(Screen.Guide)
         }
     }
 

@@ -7,6 +7,8 @@ import app.tiviate.data.db.PlaylistType
 
 sealed interface Screen {
     data object Loading : Screen
+    /** The TV start screen: top menu, hero and rows ([app.tiviate.ui.stream.StreamHomeScreen]). */
+    data object Home : Screen
     data object Welcome : Screen
     /** Adds a playlist, or edits the one with [editId]. */
     data class AddPlaylist(val type: PlaylistType, val editId: Long? = null) : Screen
