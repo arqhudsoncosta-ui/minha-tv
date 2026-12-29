@@ -99,31 +99,34 @@ class PlaylistSyncer(
     }
 
     /**
-     * An M3U link. A panel's get.php link that times out or is refused (many panels answer get.php with a made-up status
-     * such as HTTP 884, or take longer than any read timeout to build a big list) loads the same channels through the
-     * panel's JSON API (player_api.php) with the login in the link: TiviMate and other players do the same.
+     * An M3U link. A panel's get.php link holds every film and every episode as a "channel" (186,000 rows on a viewer's TV,
+     * written one by one): its login loads just the channels through the panel's JSON API (player_api.php), and Movies &
+     * Series load the rest. A panel whose API doesn't answer, or gives no channels, loads the link itself.
      */
     private fun syncM3uUrl(p: PlaylistEntity, writer: ChannelWriter, keepOneNumber: Boolean): PlaylistSyncResult {
         val url = requireNotNull(p.url)
         val panel = app.tiviate.core.xtream.xtreamCredentialsFromM3uUrl(url)
+        val apiFailure = if (panel == null) null else try {
+            // Keys as the M3U gives them, so favourites, numbers and hidden channels stay on their channels.
+            val result = syncXtream(p, writer, panel, m3uKeys = true)
+            if (writer.count > 0) return result
+            SyncException("no channels in the answer")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e
+        }
+        apiFailure?.let { app.tiviate.data.EventLog.note("Sync", "${p.name}: the panel's API failed (${it.message}); loading the M3U link") }
+        writer.restart()
         return try {
             slowHttp.getOrThrow(url, p.userAgent, "Playlist").use { syncM3u(it.body.byteStream(), writer, keepOneNumber, single = p.name to url) }
-                // An error page instead of a list (blocked get.php): the API may still answer.
+                // An error page instead of a list (blocked get.php).
                 .also { if (writer.count == 0 && panel != null) throw SyncException("Playlist download failed: no channels in the answer") }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (panel == null) throw e
-            // A note, not a problem report: the provider's link failed and Tiviate carried on (report 312 was noise).
-            app.tiviate.data.EventLog.note("Sync", "${p.name}: the M3U link failed (${e.message}); loading through the panel's API")
-            try {
-                // Keys as the M3U gives them, so favourites, numbers and hidden channels stay on their channels.
-                syncXtream(p, writer.restart(), panel, m3uKeys = true)
-            } catch (api: CancellationException) {
-                throw api
-            } catch (api: Exception) {
-                throw SyncException("${e.message}. The panel's API failed too: ${api.message}", e)
-            }
+            if (apiFailure == null) throw e
+            throw SyncException("${e.message}. The panel's API failed too: ${apiFailure.message}", e)
         }
     }
 

@@ -170,6 +170,25 @@ class PlaylistSyncerTest {
         h.routes["/player_api.php?username=u&password=p"] = { text("""{"user_info":{"auth":1,"status":"Active","allowed_output_formats":["ts"]}}""") }
     }
 
+    /** A get.php link lists the films too: the channels come from the API, and the link isn't even asked for. */
+    @Test
+    fun panelM3uLinkLoadsOnlyItsChannels() = runBlocking {
+        var asked = 0
+        h.routes["/get.php"] = { asked++; text("#EXTM3U\n#EXTINF:-1,A film\nhttp://x/movie/u/p/1.mp4\n") }
+        panelApi()
+        val id = h.db.playlists().insert(PlaylistEntity(name = "P", type = PlaylistType.M3U_URL, url = h.url("/get.php?username=u&password=p")))
+        assertTrue(h.playlistSyncer().sync(id).channels > 0)
+        assertEquals(0, asked)
+    }
+
+    /** A panel that keeps its API closed: the link itself, as any M3U. */
+    @Test
+    fun panelM3uLinkWithoutAnApiLoadsTheLink() = runBlocking {
+        h.routes["/get.php"] = { text("#EXTM3U\n#EXTINF:-1,One\nhttp://x/live/u/p/1.ts\n") }
+        val id = h.db.playlists().insert(PlaylistEntity(name = "P", type = PlaylistType.M3U_URL, url = h.url("/get.php?username=u&password=p")))
+        assertEquals(1, h.playlistSyncer().sync(id).channels)
+    }
+
     /** A panel refuses its get.php link (HTTP 884, as real panels do): the channels come through player_api.php. */
     @Test
     fun refusedPanelM3uLinkLoadsThroughTheApi() = runBlocking {
