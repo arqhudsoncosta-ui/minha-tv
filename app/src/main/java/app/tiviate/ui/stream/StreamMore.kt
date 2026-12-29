@@ -71,7 +71,7 @@ import kotlinx.coroutines.launch
 private val LIVE_RED = Color(0xFFE5273C)
 
 /** Plays [channel] fullscreen; Back returns to the tab it was picked on. */
-private suspend fun playChannel(graph: AppGraph, nav: Navigator, channel: ChannelEntity) {
+internal suspend fun playChannel(graph: AppGraph, nav: Navigator, channel: ChannelEntity) {
     val playlist = graph.playlists.get(channel.playlistId) ?: return
     StreamNav.fromLive = true
     graph.player.tune(channel, playlist.userAgent)
@@ -81,7 +81,7 @@ private suspend fun playChannel(graph: AppGraph, nav: Navigator, channel: Channe
 private fun clockTime(ms: Long) = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
 
 @Composable
-private fun Note(text: String) = Text(
+internal fun Note(text: String) = Text(
     text, Modifier.fillMaxWidth(0.7f).padding(start = STREAM_START, top = 12.dp).testTag("stream_note"),
     style = TextStyle(color = Tokens.TextSecondary, fontSize = Tokens.HeadingSize, fontWeight = FontWeight.Medium),
 )
@@ -206,7 +206,7 @@ private fun GameCard(g: TodayGame, now: Long, first: Boolean, onFocus: () -> Uni
 
 /** A plain card with its name under it, for channels and games. */
 @Composable
-private fun TvCard(label: String, tag: String, first: Boolean, onFocus: () -> Unit, onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+internal fun TvCard(label: String, tag: String, first: Boolean, onFocus: () -> Unit, onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) {
     Column(Modifier.width(CARD_WIDTH), horizontalAlignment = Alignment.CenterHorizontally) {
         FocusSurface(
             onClick, Modifier.fillMaxWidth().height(CARD_HEIGHT).testTag(tag).leftToMenu(first).onFocusChanged { if (it.hasFocus) onFocus() },
@@ -221,7 +221,7 @@ private fun TvCard(label: String, tag: String, first: Boolean, onFocus: () -> Un
 
 // --- Favorites and History
 
-/** Channels first, then films and series: the viewer's favourites, or ([history]) what they watched. */
+/** The viewer's favourites, channels first; or ([history]) the films and series they watched, newest first. */
 @Composable
 internal fun SavedContent(pid: Long, livePid: Long, history: Boolean, rowsFocus: FocusRequester, onFocus: (Boolean) -> Unit, onReady: () -> Unit) {
     val graph = LocalGraph.current
@@ -229,7 +229,7 @@ internal fun SavedContent(pid: Long, livePid: Long, history: Boolean, rowsFocus:
     val scope = rememberCoroutineScope()
     val vod = graph.db.vod()
     val channels by produceState<List<ChannelEntity>?>(null, livePid, history) {
-        value = runCatching { graph.channels.list(livePid, if (history) Category.Recent else Category.Favorites).take(40) }.getOrDefault(emptyList())
+        value = if (history) emptyList() else runCatching { graph.channels.list(livePid, Category.Favorites).take(40) }.getOrDefault(emptyList())
     }
     val watched by remember(pid) { vod.history(pid, 60) }.collectAsStateWithLifecycle(null)
     val listFilms by remember(pid) { vod.markedMovies(pid, LibraryRepository.MY_LIST) }.collectAsStateWithLifecycle(null)
@@ -256,7 +256,7 @@ internal fun SavedContent(pid: Long, livePid: Long, history: Boolean, rowsFocus:
         if (loaded) StreamRows(Modifier.weight(1f).onFocusChanged { onFocus(it.hasFocus) }, rowsFocus) { rows ->
             val live = channels.orEmpty()
             if (live.isNotEmpty()) rows.row("channels") {
-                CardRow(if (history) t("Recent channels") else t("Favorite channels"), "channels") {
+                CardRow(t("Favorite channels"), "channels") {
                     itemsIndexed(live, key = { _, c -> c.id }) { i, c ->
                         TvCard(c.name, "stream_channel_$i", i == 0, { focused = c }, { scope.launch { playChannel(graph, nav, c) } }) { ChannelPicture(c) }
                     }
@@ -264,7 +264,7 @@ internal fun SavedContent(pid: Long, livePid: Long, history: Boolean, rowsFocus:
             }
             fun titles(key: String, name: String, items: List<Any>) {
                 if (items.isNotEmpty()) rows.row(key) {
-                    TitleCards(name, key, items, art, newEpisodes, false, { focused = it }, { loadArt(graph, pid, it, withDetails = false, art) }, { open(nav, pid, it) }, null)
+                    TitleCards(name, key, items, art, newEpisodes, false, { focused = it }, { loadArt(graph, pid, it, withDetails = false, art) }, { openTitle(nav, pid, it) }, null)
                 }
             }
             val seen = watched.orEmpty()
@@ -272,7 +272,7 @@ internal fun SavedContent(pid: Long, livePid: Long, history: Boolean, rowsFocus:
                 if (seen.isNotEmpty()) rows.row("watched") {
                     ResumeCards(t("Movies and series watched"), pid, seen.map { Resume(it) }, { focused = it }, null) { r -> scope.launch { resumeTitle(graph, nav, pid, r) } }
                 }
-                if (live.isEmpty() && seen.isEmpty()) rows.row("empty") { Note(t("Nothing watched yet.")) }
+                if (seen.isEmpty()) rows.row("empty") { Note(t("Nothing watched yet.")) }
             } else {
                 val list = listFilms.orEmpty() + listSeries.orEmpty()
                 val fav = favFilms.orEmpty() + favSeries.orEmpty()
@@ -286,7 +286,7 @@ internal fun SavedContent(pid: Long, livePid: Long, history: Boolean, rowsFocus:
     }
 }
 
-private fun open(nav: Navigator, pid: Long, title: Any) {
+internal fun openTitle(nav: Navigator, pid: Long, title: Any) {
     when (title) {
         is MovieEntity -> nav.push(Screen.MovieDetails(pid, title.streamId))
         is SeriesEntity -> nav.push(Screen.SeriesDetails(pid, title.seriesId))
@@ -294,7 +294,7 @@ private fun open(nav: Navigator, pid: Long, title: Any) {
 }
 
 @Composable
-private fun BoxScope.ChannelPicture(c: ChannelEntity) {
+internal fun BoxScope.ChannelPicture(c: ChannelEntity) {
     val logo = c.logoUrl?.ifBlank { null } ?: c.logoFallback
     if (logo != null) RemoteImage(logo, Modifier.fillMaxSize().padding(20.dp), ContentScale.Fit)
     else Text(c.name, Modifier.align(Alignment.Center).padding(12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center))

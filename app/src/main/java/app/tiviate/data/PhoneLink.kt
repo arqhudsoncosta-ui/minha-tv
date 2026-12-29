@@ -36,7 +36,7 @@ class PhoneLink(
     private val onReceive: (Map<String, String>) -> Unit,
 ) {
     /** SYNC: another device on the Wi-Fi syncs with this one (Settings → Sync); it has no page of its own. */
-    enum class Form { PLAYLIST, KEYS, ORGANISE, SYNC, ASK, SYNC_CODE }
+    enum class Form { PLAYLIST, KEYS, ORGANISE, SYNC, ASK, SYNC_CODE, PHOTO }
 
     private val random = SecureRandom()
     private val _code = MutableStateFlow(newCode())
@@ -212,11 +212,14 @@ class PhoneLink(
                 field(t("Trakt client ID"), "trakt_id") + field(t("Simkl client ID"), "simkl_id")
             // 16 characters are long to type with a remote: the phone, where the code may be saved too.
             Form.SYNC_CODE -> field(t("Sync code"), "sync_code", "text", "XXXX-XXXX-XXXX-XXXX")
+            // A profile's picture; the page makes it small before it goes.
+            Form.PHOTO -> """<label for="photo">${h(t("Photo"))}</label><input id="photo" type="file" accept="image/*">"""
             Form.ORGANISE, Form.SYNC, Form.ASK -> ""
         }
         val intro = when (form) {
             Form.PLAYLIST -> t("Send a playlist to your TV: your provider's login, a playlist link or an M3U file.")
             Form.SYNC_CODE -> t("Send your sync code to your TV. Your setup then comes to it from your other devices.")
+            Form.PHOTO -> t("Choose or take a photo for this user.")
             else -> t("Send your API keys to your TV. Fields you leave empty stay as they are.")
         }
         return """<!doctype html><html lang="${h(I18n.current)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -240,6 +243,17 @@ $('code').setAttribute('inputmode', 'numeric'); $('code').setAttribute('maxlengt
 document.querySelectorAll('input[name=type]').forEach(r => r.addEventListener('change', () => {
   for (const id of ['xtream', 'm3u', 'file', 'stalker']) $(id).classList.toggle('hide', id !== r.value);
 }));
+function shrink(file) {
+  return new Promise((done, fail) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 640 / Math.min(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src); done(c.toDataURL('image/jpeg', 0.88));
+    };
+    img.onerror = fail; img.src = URL.createObjectURL(file);
+  });
+}
 $('f').addEventListener('submit', async e => {
   e.preventDefault();
   const status = $('status');
@@ -248,6 +262,10 @@ $('f').addEventListener('submit', async e => {
     const file = $('m3ufile').files[0];
     if (!file) { status.textContent = ${js(t("Choose an M3U file first."))}; return; }
     data.set('m3u', await file.text()); data.set('filename', file.name);
+  }
+  if ($('photo')) {
+    const file = $('photo').files[0];
+    try { if (!file) throw 0; data.set('photo', await shrink(file)); } catch (x) { status.textContent = ${js(t("Choose a photo first."))}; return; }
   }
   status.textContent = ${js(t("Sending…"))};
   try {

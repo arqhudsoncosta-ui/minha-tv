@@ -107,6 +107,7 @@ fun PhonePanel(
             PhoneLink.Form.KEYS -> t("Paste your keys and send them. They're saved and checked here.")
             PhoneLink.Form.SYNC_CODE -> t("Type or paste your sync code and send it.")
             PhoneLink.Form.ORGANISE, PhoneLink.Form.SYNC -> t("Hide, rename and move groups and channels on the phone; changes show here at once.")
+            PhoneLink.Form.PHOTO -> t("Choose or take a photo and send it.")
             PhoneLink.Form.ASK -> t("Type, or speak with your phone's microphone: the TV answers here and on screen.")
         })
         status?.let { Text(it, modifier = Modifier.testTag("phone_status"), style = TextStyle(color = Tokens.Cyan, fontSize = Tokens.CaptionSize, fontWeight = FontWeight.SemiBold)) }

@@ -26,9 +26,9 @@ android {
         // Each instrumented test runs in a fresh process with cleared app data.
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
         // F-Droid builds (-Pfdroid) leave updates to F-Droid: no GitHub check and no install permission.
-        // This fork never offers the original's updates: its APK is another app, signed by someone else.
+        // Updates come from this project's own releases (UpdateChecker), never the original's: its APK is another app.
         // Google Play builds leave them to Play, and also go without donation links and starting with the TV.
-        buildConfigField("boolean", "SELF_UPDATE", "false")
+        buildConfigField("boolean", "SELF_UPDATE", (!play).toString())
         buildConfigField("boolean", "PLAY", play.toString())
     }
     if (project.hasProperty("fdroid")) sourceSets["release"].manifest.srcFile("src/fdroid/AndroidManifest.xml")

@@ -15,7 +15,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SportsSoccer
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -36,6 +47,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -45,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import app.tiviate.AppGraph
+import app.tiviate.BuildConfig
 import app.tiviate.core.match.MatchName
 import app.tiviate.core.meta.Kind
 import app.tiviate.data.AppSettings
@@ -54,19 +67,23 @@ import app.tiviate.data.Parental
 import app.tiviate.data.Resume
 import app.tiviate.data.db.LibraryCategory
 import app.tiviate.data.db.MovieEntity
+import app.tiviate.data.db.ProfileEntity
 import app.tiviate.data.db.SeriesEntity
+import app.tiviate.data.update.UpdateChecker
 import app.tiviate.ui.LocalGraph
 import app.tiviate.ui.LocalNavigator
 import app.tiviate.ui.LocalScreenActive
 import app.tiviate.ui.Navigator
 import app.tiviate.ui.Screen
 import app.tiviate.ui.components.FocusSurface
+import app.tiviate.ui.components.UpdatePrompt
 import app.tiviate.ui.guide.GuideLaunch
 import app.tiviate.ui.library.EmptyLibrary
 import app.tiviate.ui.library.ResumeMenu
 import app.tiviate.ui.library.newEpisodesOf
 import app.tiviate.ui.player.Toast
 import app.tiviate.ui.player.focusSoon
+import app.tiviate.ui.profiles.Avatar
 import app.tiviate.ui.t
 import app.tiviate.ui.tf
 import app.tiviate.ui.theme.Tokens
@@ -78,7 +95,7 @@ import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-enum class StreamSection { HOME, MOVIES, SERIES, GAMES, FAVORITES, HISTORY }
+enum class StreamSection { SEARCH, HOME, MOVIES, SERIES, GAMES, FAVORITES, HISTORY }
 
 /** What the streaming home shows; the TV guide's menu sets it before it opens the home. */
 object StreamNav {
@@ -102,6 +119,7 @@ private const val ROW_TITLES = 20
 @Composable
 fun StreamHomeScreen() {
     val graph = LocalGraph.current
+    val nav = LocalNavigator.current
     val activity = LocalContext.current as? android.app.Activity
     val settings by graph.settings.screenSettings.collectAsStateWithLifecycle(AppSettings())
     val libraryPid by remember(settings.activePlaylistId) { graph.library.libraryPlaylist(settings.activePlaylistId) }.collectAsStateWithLifecycle(null)
@@ -127,6 +145,16 @@ fun StreamHomeScreen() {
         }
         enterRows = false
     }
+    var drawer by remember { mutableStateOf(false) }
+    var drawerUsed by remember { mutableStateOf(false) }
+    // Closed: back to the card it was opened from.
+    LaunchedEffect(drawer) { if (drawer) drawerUsed = true else if (drawerUsed) focusSoon(rowsFocus) }
+    val profiles by graph.profiles.observe().collectAsStateWithLifecycle(emptyList())
+    val profile = profiles.firstOrNull { settings.profiles && it.id == settings.activeProfileId }
+    val scope = rememberCoroutineScope()
+    val hasGames by remember(settings.activePlaylistId) {
+        settings.activePlaylistId?.let { id -> graph.channels.groups(id).map { groups -> groups.any { MatchName.isGroup(it.name) } } } ?: flowOf(false)
+    }.collectAsStateWithLifecycle(false)
     LaunchedEffect(toast) { if (toast != null) { delay(2_000); toast = null } }
 
     // Back goes up to the menu; there it leaves the app (after a second press, unless Settings turn that off).
@@ -142,8 +170,9 @@ fun StreamHomeScreen() {
     Box(Modifier.fillMaxSize().background(Tokens.Background).testTag("stream_home")) {
         if (pid != null) key(pid, section) {
             val live = settings.activePlaylistId ?: pid
-            CompositionLocalProvider(LocalToMenu provides { menuFocus.requestFocus() }) {
+            CompositionLocalProvider(LocalToMenu provides { drawer = true }) {
                 when (section) {
+                    StreamSection.SEARCH -> SearchContent(pid, live, rowsFocus)
                     StreamSection.GAMES -> GamesContent(live, rowsFocus, { rowsFocused = it }) { ready = true }
                     StreamSection.FAVORITES, StreamSection.HISTORY ->
                         SavedContent(pid, live, section == StreamSection.HISTORY, rowsFocus, { rowsFocused = it }) { ready = true }
@@ -151,10 +180,58 @@ fun StreamHomeScreen() {
                 }
             }
         }
-        TopMenu(section, settings, menuFocus, Modifier.onFocusChanged { menuFocused = it.hasFocus }) { to ->
+        fun show(to: StreamSection) {
             if (to != section) ready = false
             StreamNav.section = to
             enterRows = true
+        }
+        fun live(guide: Boolean) {
+            // The guide sits over the player: OK on the channel that plays goes back to it, fullscreen.
+            GuideLaunch.fromVideo = false
+            StreamNav.fromLive = !guide
+            nav.replaceAll(Screen.Player)
+            if (guide) nav.push(Screen.Guide)
+        }
+        // The first time, what is on this TV becomes the first person's.
+        fun users() { scope.launch { if (!settings.profiles) graph.profiles.enable(t("User")); graph.askProfile.value = true } }
+        TopMenu(section, hasGames, profile, menuFocus, Modifier.onFocusChanged { menuFocused = it.hasFocus }, ::show, ::live, ::users)
+        if (drawer) {
+            fun item(icon: ImageVector, label: String, tag: String, to: StreamSection) = DrawerItem(icon, t(label), tag, section == to) { drawer = false; show(to) }
+            SideDrawer(
+                profile,
+                listOfNotNull(
+                    item(Icons.Rounded.Search, "Search", "drawer_search", StreamSection.SEARCH),
+                    item(Icons.Rounded.Home, "Home", "drawer_home", StreamSection.HOME),
+                    DrawerItem(Icons.Rounded.LiveTv, t("Live"), "drawer_live") { drawer = false; live(false) },
+                    DrawerItem(Icons.Rounded.CalendarMonth, t("Guide"), "drawer_guide") { drawer = false; live(true) },
+                    item(Icons.Rounded.Movie, "Movies", "drawer_movies", StreamSection.MOVIES),
+                    item(Icons.Rounded.VideoLibrary, "Series", "drawer_series", StreamSection.SERIES),
+                    if (hasGames) item(Icons.Rounded.SportsSoccer, "Games", "drawer_games", StreamSection.GAMES) else null,
+                    item(Icons.Rounded.Star, "Favorites", "drawer_favorites", StreamSection.FAVORITES),
+                    item(Icons.Rounded.History, "History", "drawer_history", StreamSection.HISTORY),
+                ),
+                listOf(
+                    DrawerItem(Icons.Rounded.Refresh, t("Update the playlist"), "drawer_playlist") {
+                        drawer = false
+                        toast = t("Updating your playlist…")
+                        graph.appScope.launch { graph.playlists.syncAll() }
+                    },
+                    DrawerItem(Icons.Rounded.SystemUpdate, t("Update the app"), "drawer_update") {
+                        drawer = false
+                        toast = t("Looking for a new version…")
+                        scope.launch {
+                            val latest = UpdateChecker.latest(graph.http)
+                            when {
+                                latest == null -> toast = t("Couldn't check for updates")
+                                UpdateChecker.isNewer(latest.version, BuildConfig.VERSION_NAME) -> { toast = null; UpdatePrompt.release = latest }
+                                else -> toast = t("You have the latest version") + " (" + BuildConfig.VERSION_NAME + ")"
+                            }
+                        }
+                    },
+                    DrawerItem(Icons.Rounded.Settings, t("Settings"), "drawer_settings") { drawer = false; nav.push(Screen.Settings) },
+                ),
+                onProfile = { drawer = false; users() }, onClose = { drawer = false },
+            )
         }
     }
     toast?.let { Toast(it) }
@@ -162,20 +239,11 @@ fun StreamHomeScreen() {
 
 /** Search, Home, Live, Guide, Movies, Series, Games (when the playlist lists the day's), Favorites and History; the profile (when profiles are on) and Settings at the right. */
 @Composable
-private fun TopMenu(section: StreamSection, settings: AppSettings, focus: FocusRequester, modifier: Modifier, onSection: (StreamSection) -> Unit) {
-    val graph = LocalGraph.current
+private fun TopMenu(
+    section: StreamSection, hasGames: Boolean, profile: ProfileEntity?, focus: FocusRequester, modifier: Modifier,
+    onSection: (StreamSection) -> Unit, onLive: (guide: Boolean) -> Unit, onUsers: () -> Unit,
+) {
     val nav = LocalNavigator.current
-    val profiles by graph.profiles.observe().collectAsStateWithLifecycle(emptyList())
-    val hasGames by remember(settings.activePlaylistId) {
-        settings.activePlaylistId?.let { id -> graph.channels.groups(id).map { groups -> groups.any { MatchName.isGroup(it.name) } } } ?: flowOf(false)
-    }.collectAsStateWithLifecycle(false)
-    fun live(guide: Boolean) {
-        // The guide sits over the player: OK on the channel that plays goes back to it, fullscreen.
-        GuideLaunch.fromVideo = false
-        StreamNav.fromLive = !guide
-        nav.replaceAll(Screen.Player)
-        if (guide) nav.push(Screen.Guide)
-    }
     Row(
         modifier.fillMaxWidth().padding(start = STREAM_START - 12.dp, end = 28.dp, top = 18.dp)
             // Up from any card lands on the open section, not on the nearest word.
@@ -183,22 +251,17 @@ private fun TopMenu(section: StreamSection, settings: AppSettings, focus: FocusR
             .focusGroup(),
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        MenuWord(t("Search"), "stream_search") { nav.push(Screen.Search) }
+        MenuWord(t("Search"), "stream_search", section == StreamSection.SEARCH, focus) { onSection(StreamSection.SEARCH) }
         MenuWord(t("Home"), "stream_section_home", section == StreamSection.HOME, focus) { onSection(StreamSection.HOME) }
-        MenuWord(t("Live"), "stream_live") { live(guide = false) }
-        MenuWord(t("Guide"), "stream_epg") { live(guide = true) }
+        MenuWord(t("Live"), "stream_live") { onLive(false) }
+        MenuWord(t("Guide"), "stream_epg") { onLive(true) }
         MenuWord(t("Movies"), "stream_section_movies", section == StreamSection.MOVIES, focus) { onSection(StreamSection.MOVIES) }
         MenuWord(t("Series"), "stream_section_series", section == StreamSection.SERIES, focus) { onSection(StreamSection.SERIES) }
         if (hasGames || section == StreamSection.GAMES) MenuWord(t("Games"), "stream_section_games", section == StreamSection.GAMES, focus) { onSection(StreamSection.GAMES) }
         MenuWord(t("Favorites"), "stream_section_favorites", section == StreamSection.FAVORITES, focus) { onSection(StreamSection.FAVORITES) }
         MenuWord(t("History"), "stream_section_history", section == StreamSection.HISTORY, focus) { onSection(StreamSection.HISTORY) }
         Spacer(Modifier.weight(1f))
-        if (settings.profiles) RoundButton("stream_profile", { graph.askProfile.value = true }) {
-            Text(
-                profiles.firstOrNull { it.id == settings.activeProfileId }?.name?.firstOrNull()?.uppercase() ?: "?",
-                style = TextStyle(color = Color.White, fontSize = Tokens.BodySize, fontWeight = FontWeight.Bold),
-            )
-        }
+        RoundButton("stream_profile", onUsers) { Avatar(profile, 32.dp) }
         RoundButton("stream_settings", { nav.push(Screen.Settings) }) { Icon(Icons.Rounded.Settings, contentDescription = t("Settings"), tint = Color.White, modifier = Modifier.size(18.dp)) }
     }
 }

@@ -37,6 +37,15 @@ class UpdateCheckerTest {
     }
 
     @Test
+    fun aBuildNumberIsTheVersionsLastPart() {
+        val json = """{"tag_name":"build-10","assets":[{"name":"minha-tv.apk","browser_download_url":"u","size":1}]}"""
+        val version = UpdateChecker.parseLatest(json)!!.version
+        assertEquals("0.1.10", version)
+        assertTrue(UpdateChecker.isNewer(version, "0.1.9"))
+        assertFalse(UpdateChecker.isNewer(version, "0.1.10"))
+    }
+
+    @Test
     fun releasesWithoutAnApkOrDraftsAreIgnored() {
         assertNull(UpdateChecker.parseLatest("""{"tag_name":"v0.2.0","assets":[]}"""))
         assertNull(UpdateChecker.parseLatest("""{"tag_name":"v0.2.0","draft":true,"assets":[{"name":"a.apk","browser_download_url":"u","size":1}]}"""))

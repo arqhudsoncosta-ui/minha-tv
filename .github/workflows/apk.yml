@@ -26,6 +26,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/release/*.apk minha-tv.apk
-          gh release create "build-${{ github.run_number }}" minha-tv.apk --target "$GITHUB_SHA" --title "Minha TV ${{ github.run_number }}" --notes "APK para Android TV" --latest
+          gh release create "build-${{ github.run_number }}" minha-tv.apk --target "$GITHUB_SHA" --title "Minha TV ${{ github.run_number }}" --notes "$(git log -1 --format=%B | sed '/^Co-Authored-By/d')" --latest
       - run: ./gradlew :core:test
-      - run: ./gradlew :app:testDebugUnitTest --tests 'app.tiviate.data.xtream.*' --tests 'app.tiviate.data.sync.*' --tests 'app.tiviate.data.PlaylistRepository*' --tests 'app.tiviate.ui.library.TrailerTest' --tests 'app.tiviate.ui.I18nTest'
+      - run: ./gradlew :app:testDebugUnitTest --tests 'app.tiviate.data.xtream.*' --tests 'app.tiviate.data.sync.*' --tests 'app.tiviate.data.PlaylistRepository*' --tests 'app.tiviate.ui.library.TrailerTest' --tests 'app.tiviate.ui.I18nTest' --tests 'app.tiviate.data.update.*' --tests 'app.tiviate.data.PhoneLinkTest' --tests 'app.tiviate.ui.stream.*'

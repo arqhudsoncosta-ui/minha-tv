@@ -42,6 +42,16 @@ fun ProfilePicker(onDone: () -> Unit) {
         )
         return
     }
+    if (app.tiviate.ui.LocalFormFactor.current == app.tiviate.ui.FormFactor.TV) {
+        UserPicker(profiles, active, { p ->
+            when {
+                p.id == active?.id -> onDone()
+                app.tiviate.data.Profiles.needsPin(settings, active, p) -> leaving = p
+                else -> go(p)
+            }
+        }, onDone)
+        return
+    }
     ChoiceDialog(
         t("Who's watching?"),
         profiles.map { p ->

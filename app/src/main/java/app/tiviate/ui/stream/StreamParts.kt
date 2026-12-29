@@ -194,7 +194,7 @@ private fun Fact(text: String) = Text(
 private val FACT_SHAPE = RoundedCornerShape(4.dp)
 internal val SOFT_SHADOW = Shadow(Color.Black.copy(alpha = 0.8f), blurRadius = 8f)
 
-/** Puts the focus on the top menu: Left on a row's first card goes there. */
+/** Opens the side menu: Left on a row's first card. */
 internal val LocalToMenu = staticCompositionLocalOf<() -> Unit> { {} }
 
 /** Only a fresh press: holding Left to run back along a row stops at its first card. */

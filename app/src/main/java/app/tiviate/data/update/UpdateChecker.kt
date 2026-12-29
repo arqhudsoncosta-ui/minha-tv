@@ -21,10 +21,10 @@ data class Release(val version: String, val apkUrl: String, val apkSize: Long, v
  * its APK and hands it to the system installer. Nothing else is sent — just one request to GitHub.
  */
 object UpdateChecker {
-    const val LATEST_URL = "https://api.github.com/repos/Amitk2108/tiviate/releases/latest"
+    const val LATEST_URL = "https://api.github.com/repos/arqhudsoncosta-ui/minha-tv/releases/latest"
     private const val DAY_MS = 24 * 3_600_000L
 
-    const val RELEASES_URL = "https://api.github.com/repos/Amitk2108/tiviate/releases?per_page=10"
+    const val RELEASES_URL = "https://api.github.com/repos/arqhudsoncosta-ui/minha-tv/releases?per_page=10"
 
     /**
      * True when [remote] is newer than [current]. Releases are x.y.z; test builds x.y.z-test.N (GitHub pre-releases), offered
@@ -71,7 +71,8 @@ object UpdateChecker {
 
     private fun release(o: JSONObject, testBuilds: Boolean): Release? {
         if (o.optBoolean("draft") || (o.optBoolean("prerelease") && !testBuilds)) return null
-        val tag = o.getString("tag_name").removePrefix("v")
+        // This project's releases are "build-8", the app's version 0.1.8 (app/build.gradle.kts).
+        val tag = o.getString("tag_name").removePrefix("v").let { if (it.startsWith("build-")) "0.1." + it.removePrefix("build-") else it }
         val assets = o.optJSONArray("assets") ?: return null
         for (i in 0 until assets.length()) {
             val a = assets.getJSONObject(i)
@@ -94,7 +95,7 @@ object UpdateChecker {
     /** Downloads the APK into the app's cache; [onProgress] gets 0–100. */
     suspend fun download(context: Context, http: OkHttpClient, release: Release, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
-        val file = File(dir, "Tiviate-${release.version}.apk")
+        val file = File(dir, "minha-tv-${release.version}.apk")
         http.newCall(Request.Builder().url(release.apkUrl).build()).execute().use { resp ->
             check(resp.isSuccessful) { "HTTP ${resp.code}" }
             val total = resp.body.contentLength().takeIf { it > 0 } ?: release.apkSize
