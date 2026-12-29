@@ -15,11 +15,6 @@ jobs:
           distribution: temurin
           java-version: 17
           cache: gradle
-      # The same debug key each time, so a new APK installs over the old one.
-      - uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: debug-keystore
       - run: chmod +x gradlew
       - run: ./gradlew :app:assembleRelease --stacktrace
       - uses: actions/upload-artifact@v4

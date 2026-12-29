@@ -49,6 +49,14 @@ android {
         if (f.exists()) f.inputStream().use { load(it) }
     }
     signingConfigs {
+        // One key for every build, so each version installs over the last. It is public, as a debug key is: it only says "the
+        // same project". For a release to others, put a private one in keystore.properties.
+        create("shared") {
+            storeFile = file("teste.jks")
+            storePassword = "android"
+            keyAlias = "teste"
+            keyPassword = "android"
+        }
         if (keystoreProps.getProperty("storeFile") != null) {
             create("release") {
                 storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
@@ -61,8 +69,8 @@ android {
 
     buildTypes {
         release {
-            // Without a key of your own (keystore.properties): the debug key, so the fast, optimised build still installs.
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            // Without a key of your own (keystore.properties): the shared test key, so the fast, optimised build still installs.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("shared")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
