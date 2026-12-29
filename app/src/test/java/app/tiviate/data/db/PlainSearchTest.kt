@@ -3,8 +3,7 @@ package app.tiviate.data.db
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import app.tiviate.ui.stream.openLetters
-import app.tiviate.ui.stream.plain
+import app.tiviate.ui.stream.findMovies
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -19,7 +18,7 @@ class PlainSearchTest {
     @After
     fun close() = db.close()
 
-    private fun find(q: String) = runBlocking { db.vod().findMoviesPlain(1, openLetters(q), plain(q), 40).map { it.name } }
+    private fun find(q: String) = runBlocking { findMovies(db.vod(), 1, q).map { it.name } }
 
     @Test
     fun accentsDontMatterEitherWay() {

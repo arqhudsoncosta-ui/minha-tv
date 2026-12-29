@@ -33,6 +33,8 @@ import androidx.tv.material3.Text
 import app.tiviate.data.db.ChannelEntity
 import app.tiviate.data.db.MovieEntity
 import app.tiviate.data.db.SeriesEntity
+import app.tiviate.data.db.TitleName
+import app.tiviate.data.db.VodDao
 import app.tiviate.ui.LocalGraph
 import app.tiviate.ui.LocalNavigator
 import app.tiviate.ui.Screen
@@ -41,8 +43,10 @@ import app.tiviate.ui.library.newEpisodesOf
 import app.tiviate.ui.player.focusSoon
 import app.tiviate.ui.t
 import app.tiviate.ui.tf
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val FOUND = 40
 
@@ -69,7 +73,7 @@ internal fun SearchContent(pid: Long, livePid: Long, rowsFocus: FocusRequester) 
         busy = true
         delay(350)
         found = Found(
-            q, vod.findMoviesPlain(pid, openLetters(q), plain(q), FOUND), vod.findSeriesPlain(pid, openLetters(q), plain(q), FOUND),
+            q, findMovies(vod, pid, q), findSeries(vod, pid, q),
             runCatching { graph.channels.searchChannels(livePid, q, true).take(FOUND) }.getOrDefault(emptyList()),
         )
         busy = false
@@ -119,3 +123,19 @@ internal fun plain(s: String): String = java.text.Normalizer.normalize(s, java.t
 
 /** [q] with "_", any one letter to SQLite, where a name could have an accent. */
 internal fun openLetters(q: String): String = plain(q).map { if (it in "aeioucn") '_' else it }.joinToString("")
+
+/** Of [names], those that have [q], accents or not; the ones that begin with it first. */
+internal suspend fun pickTitles(names: List<TitleName>, q: String): List<Long> = withContext(Dispatchers.Default) {
+    val wanted = plain(q)
+    names.map { it.id to plain(it.name) }.filter { wanted in it.second }.sortedBy { !it.second.startsWith(wanted) }.take(FOUND).map { it.first }
+}
+
+internal suspend fun findMovies(vod: VodDao, pid: Long, q: String): List<MovieEntity> {
+    val ids = pickTitles(vod.movieNamesLike(pid, openLetters(q)), q)
+    return vod.movieByIds(pid, ids).sortedBy { ids.indexOf(it.streamId) }
+}
+
+internal suspend fun findSeries(vod: VodDao, pid: Long, q: String): List<SeriesEntity> {
+    val ids = pickTitles(vod.seriesNamesLike(pid, openLetters(q)), q)
+    return vod.seriesByIds(pid, ids).sortedBy { ids.indexOf(it.seriesId) }
+}
