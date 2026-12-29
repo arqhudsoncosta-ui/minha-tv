@@ -84,6 +84,14 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.library.TrailerActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:exported="false"
+            android:hardwareAccelerated="true"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+
         <!-- The launcher entries, one per app icon (Settings, Appearance, App icon); exactly one is enabled.
              The first keeps the name older versions' launcher entry had, so home-screen shortcuts survive updates. -->
         <activity-alias

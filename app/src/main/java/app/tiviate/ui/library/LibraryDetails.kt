@@ -391,11 +391,8 @@ private fun MoreRow(titles: List<Any>, onOpen: (Any) -> Unit) {
  */
 @Composable
 private fun ExtraButtons(playlistId: Long, itemKey: String, trailer: String?, title: String, download: (() -> Unit)?, first: Modifier = Modifier, notify: Pair<Boolean, () -> Unit>? = null, markWatched: (() -> Unit)? = null) {
-    // In the app when it is a YouTube video; YouTube's own app when its owner allows it only there.
-    var trailerId by remember { mutableStateOf<String?>(null) }
     val trailerContext = LocalContext.current
-    fun playTrailer() { trailerId = Trailer.youTubeId(trailer); if (trailerId == null) Trailer.open(trailerContext, trailer, title) }
-    trailerId?.let { TrailerPlayer(it, onFailed = { if (trailerId != null) { trailerId = null; Trailer.open(trailerContext, trailer, title) } }, onClose = { trailerId = null }) }
+    fun playTrailer() = Trailer.play(trailerContext, trailer, title)
     val graph = LocalGraph.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

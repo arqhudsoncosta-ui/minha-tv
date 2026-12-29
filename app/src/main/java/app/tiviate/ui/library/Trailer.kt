@@ -27,6 +27,14 @@ object Trailer {
         }
     }
 
+    /** Plays a YouTube video inside the app ([TrailerActivity]); anything else opens where it can. */
+    fun play(context: Context, trailer: String?, title: String) {
+        val id = youTubeId(trailer) ?: return open(context, trailer, title)
+        runCatching {
+            context.startActivity(Intent(context, TrailerActivity::class.java).putExtra(TrailerActivity.EXTRA_VIDEO, id).putExtra(TrailerActivity.EXTRA_TITLE, title))
+        }.onFailure { open(context, trailer, title) }
+    }
+
     /** Opens it in the YouTube app (or a browser); says so when the device has neither. */
     fun open(context: Context, trailer: String?, title: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri(trailer, title))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
